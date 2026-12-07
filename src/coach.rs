@@ -286,6 +286,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn rejects_oversized_responses_even_when_the_advice_is_valid() {
+        let router = Router::new().route(
+            "/api/generate",
+            post(|| async {
+                Json(json!({
+                    "response": r#"{"exercise":"Join two tables.","check":"Return one row."}"#,
+                    "padding": "x".repeat(MAX_RESPONSE_BYTES),
+                }))
+            }),
+        );
+        let (coach, server) = test_coach(router, Duration::from_secs(2)).await;
+        let (catalog, profile, step) = sample();
+        let advice = coach.advise(&catalog, &profile, &step).await;
+        assert_eq!(advice.source, "fallback");
+        assert_eq!(advice.exercise, step.exercise);
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn uses_fallback_on_timeout() {
         let router = Router::new().route(
             "/api/generate",
