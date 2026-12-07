@@ -1,0 +1,13 @@
+*
+!Cargo.toml
+!Cargo.lock
+!build.rs
+!seeds
+!seeds/**
+!skills.json
+!src
+!src/**
+!web
+!web/**
+!migrations
+!migrations/**

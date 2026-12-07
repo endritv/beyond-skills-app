@@ -1,0 +1,48 @@
+name: switchyard
+services:
+  db:
+    image: postgres:18.7-bookworm
+    environment:
+      POSTGRES_DB: switchyard
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes:
+      - profiles:/var/lib/postgresql
+      - ./docker/init-db.sh:/docker-entrypoint-initdb.d/10-switchyard.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "switchyard", "-d", "switchyard"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://switchyard@db/switchyard
+      SWITCHYARD_DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
+      SWITCHYARD_BIND: 0.0.0.0
+      SWITCHYARD_PORT: 3000
+      SWITCHYARD_ORIGIN: ${SWITCHYARD_ORIGIN:-http://127.0.0.1:3001}
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${SWITCHYARD_HTTP_PORT:-3001}:3000"
+    secrets: [postgres_password]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:3000/api/maps"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+volumes:
+  profiles:
+secrets:
+  postgres_password:
+    file: ${SWITCHYARD_SECRET_FILE:?Use scripts/compose to create the local database secret}

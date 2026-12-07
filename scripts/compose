@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/switchyard"
+umask 077
+mkdir -p "$state_dir"
+export SWITCHYARD_SECRET_FILE="${SWITCHYARD_SECRET_FILE:-$state_dir/postgres-password}"
+if [ ! -e "$SWITCHYARD_SECRET_FILE" ]; then
+    candidate=$(mktemp "$state_dir/pg.XXXXXXXX")
+    trap 'rm -f "$candidate"' EXIT
+    openssl rand -hex 32 > "$candidate"
+    # Compose bind-mounts this file for two container users. Its parent is private on the host.
+    chmod 0444 "$candidate"
+    ln "$candidate" "$SWITCHYARD_SECRET_FILE" || test -s "$SWITCHYARD_SECRET_FILE"
+    rm -f "$candidate"
+    trap - EXIT
+fi
+test -s "$SWITCHYARD_SECRET_FILE"
+export SWITCHYARD_ORIGIN="${SWITCHYARD_ORIGIN:-http://127.0.0.1:${SWITCHYARD_HTTP_PORT:-3001}}"
+exec docker compose "$@"
