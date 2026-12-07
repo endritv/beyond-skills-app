@@ -6,7 +6,7 @@
 | Interface | Browser and JSON API |
 | Coding agents | Codex with GPT-6.2 Astra managing four GPT-6.2 Sol workers on low reasoning |
 | LLM used in the agent feature | Qwen2.5 3B through local Ollama |
-| Extensions | See the demo notes for the recorded flow. |
+| Extensions | Keyboard-navigable quest map, reversible XP, route change summary and stale-tab recovery |
 
 ## D1. Ship a local Rust application
 
@@ -17,7 +17,7 @@
 - **Choice** Axum serves an embedded browser interface. A written HTTP contract lets four workers build against the same examples.
 - **Why** Reviewers can run one command. A small browser client can use standard controls and keep business rules in Rust.
 - **Agent's role** The developer chose Rust and the agent team size. The manager chose the module boundaries and owns integration.
-- **Commits** See `git log --oneline --grep='Decision: D1'`.
+- **Commits** `66d087a`, `a51928c`, `1e0757f`, `f3dc5f6`, `a2ad589`.
 - **Looking back** Revisit the frontend build if the app gains several editing screens.
 
 ## D2. Keep plan and progress independent
@@ -29,7 +29,7 @@
 - **Choice** Traverse the curated targets and graph ancestors in Rust. SQLite stores the profile and completions. A version check rejects stale edits.
 - **Why** The path has a reproducible order, and a returning skill recovers its progress. One local database is enough for the demo.
 - **Agent's role** The planner and service workers implement the shared contract. The manager checks it across requests and process restarts.
-- **Commits** See `git log --oneline --grep='Decision: D2'`.
+- **Commits** `66d087a`, `31aa416`, `a51928c`, `1e0757f`, `ebc6d4d`.
 - **Looking back** Treating a taxonomy parent as a foundation is an editorial choice. New destinations need a curriculum review.
 
 ## D3. Give the coach one exercise at a time
@@ -41,7 +41,7 @@
 - **Choice** The coach sends structured context to Ollama. The learner sees whether the result came from the model or the built-in exercise.
 - **Why** Local inference needs no API key and can run offline after setup. The model download adds a setup step.
 - **Agent's role** The coach worker owns model I/O. The manager verifies failure and success independently.
-- **Commits** See `git log --oneline --grep='Decision: D3'`.
+- **Commits** `66d087a`, `3acf692`, `a51928c`, `1e0757f`, `8b88d6b`, `b3410ff`.
 - **Looking back** The 0.5B model echoed the built-in task in a live test. With the revised prompt, 3B asked the learner to look up a missing product and compare the JSON response to their API contract. We chose 3B for the demo.
 
 ## D4. Make the learning route playable
@@ -53,5 +53,5 @@
 - **Choice** Make each checkpoint a keyboard-accessible control. Show its task, its place on the route and points derived from saved progress. Honor reduced motion.
 - **Why** Learners can explore a later skill without losing their place. Deriving XP from completion keeps undo and replays consistent.
 - **Agent's role** The developer supplied the references. The manager added interaction criteria and brought the same frontend worker back to implement them.
-- **Commits** See `git log --oneline --grep='Decision: D4'`.
-- **Looking back** Test the map on a phone and with a keyboard alongside the visual review.
+- **Commits** `f3dc5f6`, `ebc6d4d`.
+- **Looking back** The accessibility check caught station labels that differed from their visible names. We fixed the buttons and checked map navigation, phone layout, reduced motion, and XP after undo.
