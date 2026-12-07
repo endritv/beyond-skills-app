@@ -17,5 +17,7 @@ The following excerpts add the engineering context behind the event logs. They c
 | Coach | “Coach now accepts the app’s &Catalog first, removes the global load, and tests PostgreSQL context with SQL experience at level 3.” |
 | Manager | “The first live model call worked, but it largely repeated the built-in exercise.” |
 | Developer | “I need a gamefied version so it can be interactive on FE and useful with a proper UX” |
+| Developer | “create user flows before we implement new features and add animations on stacks and progress” |
+| Service | “Added sixth router test that injects an SQLite activity INSERT failure via a trigger and confirms the original profile version, completion state and journal are unchanged.” |
 
-The decision log links those choices to the implementation. The original private sessions stay on the developer's computer.
+The same four workers returned for the named profiles and larger catalog. The coach worker took the browser QA assignment. The decision log links the work to its commits. The original private sessions stay on the developer's computer.

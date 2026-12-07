@@ -1,12 +1,12 @@
 # Switchyard
 
-Switchyard turns a developer's skills and goal into a playable learning map. Pick **Frontend Developer**, **Inventory API** or **Python Data Stack**. Record the skills you know and your level in each. The map explains which gaps to practice first, what to build and how long to budget. You can add a skill, skip one or change your destination without losing completed work.
+Switchyard turns a developer's skills and goal into a playable learning map. Pick a role, project or stack and preview the target skills. Record what you know and your level in each skill. The map explains what to practice next, what to build and how long to budget. You can change destinations and return to earlier work.
 
 Built with Rust 2024, Axum, Tokio and SQLite. The executable serves its own HTML, CSS and JavaScript. Node is only needed for browser tests.
 
-[Watch the 52-second screen recording](https://raw.githubusercontent.com/endritv/beyond-skills-app/main/docs/demo.mp4)
+[Watch the 66-second screen recording](https://raw.githubusercontent.com/endritv/beyond-skills-app/main/docs/demo.mp4)
 
-![Switchyard's railway map showing completed practice, the next station and a PostgreSQL exercise](docs/preview.png)
+![Avery's saved Inventory API route with a completed checkpoint and 25 XP](docs/preview.png)
 
 ## Run locally
 
@@ -16,7 +16,24 @@ Install stable Rust and a C build toolchain. On macOS, the Xcode Command Line To
 cargo run --locked
 ```
 
-Open [Switchyard on localhost](http://127.0.0.1:3000). Choose **Try example** to start with two years of experience, working SQL knowledge and an Inventory API goal. Switchyard saves progress in SQLite. Reloading the same browser and origin restores the profile. A different browser starts a separate profile.
+Open [Switchyard on localhost](http://127.0.0.1:3000). Enter a developer name to start your own route, or choose **Try example** to try an Inventory API goal with working SQL knowledge. Switchyard saves profiles in SQLite. The browser remembers the most recently selected developer. Use **Switch developer** to return to another profile saved on this installation.
+
+## Read your progress
+
+- **Known skills** are your self-assessed levels. Edit your starting point to record that you have become familiar, working or confident in a skill.
+- **Completed skills** are exercises you marked done. The journal includes completions from previous destinations. Undoing an exercise removes it from the current completion record.
+- **Route progress** counts completed stations on the selected route. Each completed station earns one XP per estimated practice minute. Undo reverses the award. XP measures the practice on this route. It does not measure elapsed time.
+- **Recent activity** shows the latest 30 recorded changes, including completions, reopened exercises, skill-level edits and goal changes. Older profiles retain their saved completions. Dates start with changes made after the journal became available.
+
+## Choose a destination
+
+| Category | Choices |
+|---|---|
+| Stack | React and TypeScript, Node.js and Express, Next.js, Vue.js, Python and Django, Python Data Stack, Java and Spring Boot, PHP and Laravel, C# and .NET, Flutter and Dart, Kotlin for Android |
+| Project | Inventory API, Go HTTP Service, Rust Web API |
+| Role | Frontend Developer, Platform Engineer, Quality Engineer |
+
+Each preview lists the working-level targets. The Rust Web API project includes Rust and Axum, two additions to the starter graph. The destination definitions and exercises live in the [curriculum](src/planner/curriculum.rs).
 
 ## Try the local coach
 
@@ -37,13 +54,13 @@ Use **Get coached exercise** on the next unfinished skill. The model receives th
 
 ## How the planner decides
 
-A destination has a short list of target skills. Switchyard follows their parents in the 100-skill Proxify graph and puts foundations first. A target needs working proficiency. An ancestor needs familiarity unless it is also a target. A learner who already has working SQL can go straight to PostgreSQL on the Inventory API route. Estimates are budgets for the exercises, rather than promises about time to mastery.
+A destination has a short list of target skills. Switchyard starts with the 100-skill Proxify graph, follows the parents of each target, and puts foundations first. A target needs working proficiency. An ancestor needs familiarity unless it is also a target. A learner who already has working SQL can go straight to PostgreSQL on the Inventory API route. Estimates budget time for the exercises.
 
 Completions use stable graph IDs. Removing a skill hides it from the route. Adding it back restores its completion. Two tabs that edit the same revision cannot overwrite each other's work. The older tab offers to load the latest route.
 
-Explore a station with a click, tap or the arrow keys. Its detail panel shows the exercise and its prerequisites. A completed station earns one route XP per estimated minute. Undo reverses the award. Changing the route recalculates its XP from the completion records that still apply.
+Explore a station with a click, tap or the arrow keys. Its detail panel shows the exercise and its prerequisites.
 
-The service is intended for local use and binds to the loopback interface. The browser saves a profile ID. Clearing site data removes that browser's link to its saved profile.
+The service binds to the loopback interface. Anyone using the running installation can open its developer profiles. Clearing browser storage forgets the last selection. The local roster still contains the developers in that database. To back up the profiles and journal, stop the service and copy its SQLite database.
 
 ## Run the checks
 
@@ -63,6 +80,7 @@ The browser suite starts its own server and temporary database. On a fresh Linux
 ## Review the submission
 
 - [Acceptance criteria, API contract and architecture](docs/spec.md)
+- [User flows for stack discovery and returning developers](docs/user-flows.md)
 - [Spec-driven delivery plan](docs/build-plan.md)
 - [Engineering decision log](.worklog/README.md)
 - [Project agent instructions](AGENTS.md) and [sanitized Codex sessions](.worklog/sessions/)

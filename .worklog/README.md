@@ -6,7 +6,7 @@
 | Interface | Browser and JSON API |
 | Coding agents | Codex with GPT-6.2 Astra managing four GPT-6.2 Sol workers on low reasoning |
 | LLM used in the agent feature | Qwen2.5 3B through local Ollama |
-| Extensions | Keyboard-navigable quest map, reversible XP, route change summary and stale-tab recovery |
+| Extensions | Keyboard-navigable quest map, reversible XP, local profile roster, cross-stack skill journal, route changes and stale-tab recovery |
 
 ## D1. Ship a local Rust application
 
@@ -65,5 +65,5 @@
 - **Choice** The local roster reopens existing profiles. The journal records actual changes in the same transaction as the saved profile. Completions and self-rated proficiency remain separate.
 - **Why** A developer can switch stacks, inspect earlier practice and share a local installation. Anyone with access to that running installation can use the roster.
 - **Agent's role** The developer requested flows before implementation. The manager specified the return visit, migration and undo cases before assigning work.
-- **Commits** See `git log --oneline --grep='Decision: D5'`.
-- **Looking back** Cross-device identity and sharing would need a separate access model.
+- **Commits** `6deabaa`, `3216a6c`, `6d1ec45`, `128631f`, `5b5b359`.
+- **Looking back** A concurrent edit could land between loading a route and loading its journal. Returning a revision from both reads lets the interface detect that case. A browser test now reproduces it.
