@@ -12,26 +12,15 @@
     <a class="skip-link" href="#main">Skip to main content</a>
     <header class="site-header shell">
       <div class="wordmark"><span class="brand-mark" aria-hidden="true"><i></i></span>Switchyard</div>
-      <span class="site-label">Developer learning planner</span>
+      <span class="site-label">Developer skill quests</span>
     </header>
     <main id="main" class="shell">
       <section class="hero" aria-labelledby="page-title">
         <div class="hero-text">
-          <h1 id="page-title">Plan what to<br>learn next.</h1>
-          <p>Pick a developer goal. Build a practice route from the skills you already have.</p>
+          <h1 id="page-title">Map your<br>next skill.</h1>
+          <p>Pick a developer goal and work through practice quests built around the skills you bring.</p>
         </div>
-        <div class="hero-map" aria-hidden="true">
-          <div class="map-track track-main"></div>
-          <div class="map-track track-high"></div>
-          <div class="map-track track-low"></div>
-          <div class="map-station station-left"></div>
-          <div class="map-station station-center"></div>
-          <div class="map-station station-right"></div>
-          <div class="map-station station-high"></div>
-          <div class="map-station station-low"></div>
-          <span class="map-label map-origin">Your skills</span>
-          <span class="map-label map-destination">Your goal</span>
-        </div>
+        <canvas id="world" class="world" width="200" height="116" aria-hidden="true"></canvas>
       </section>
 
       <div id="notice" class="notice" hidden>
@@ -53,8 +42,9 @@
         </section>
 
         <aside class="sidebar" aria-label="Route controls">
+          <section id="quest-detail" class="quest-detail" aria-label="Selected practice quest" hidden></section>
           <section id="next-panel" class="next-panel" aria-labelledby="next-title" hidden>
-            <p class="next-label">Next practice</p>
+            <p class="next-label">Coach for your next skill</p>
             <div id="next-content"></div>
           </section>
           <section id="setup" class="setup" aria-labelledby="setup-title" hidden>

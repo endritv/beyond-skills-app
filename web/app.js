@@ -8,8 +8,10 @@ const ui = Object.fromEntries(
 
 let catalog;
 let skillNames;
+let skillsById;
 let profileId = readProfileID();
 let snapshot;
+let selectedId;
 let draft;
 let editing = false;
 let busy = false;
@@ -109,6 +111,7 @@ async function boot() {
   try {
     catalog = await request("/catalog");
     skillNames = new Map(catalog.skills.map((skill) => [skill.id, skill.name]));
+    skillsById = new Map(catalog.skills.map((skill) => [skill.id, skill]));
     ui.goal.replaceChildren(...catalog.goals.map((goal) => el("option", { value: goal.id }, goal.name)));
     if (profileId) snapshot = await request(profilePath());
     renderWorkspace();
@@ -255,6 +258,7 @@ function renderRoute() {
   ui["route-summary"].replaceChildren();
   ui["route-progress"].replaceChildren();
   ui["route-content"].replaceChildren();
+  ui["quest-detail"].hidden = true;
   if (!snapshot) {
     const diagram = el("div", { class: "empty-track", "aria-hidden": "true" },
       el("span"), el("span"), el("span"), el("span"),
@@ -277,41 +281,151 @@ function renderRoute() {
     return;
   }
 
-  const completed = steps.filter((step) => step.done).length;
+  const completed = steps.filter((step) => step.done);
+  const xp = completed.reduce((sum, step) => sum + step.minutes, 0);
   const totalMinutes = steps.reduce((sum, step) => sum + step.minutes, 0);
   ui["route-progress"].append(
     el("div", { class: "progress-caption" },
-      el("span", {}, completed + " of " + steps.length + " complete"),
+      el("span", {}, completed.length + " of " + steps.length + " complete"),
       el("span", {}, minutesLabel(totalMinutes) + " total practice"),
+      el("strong", { id: "quest-xp" }, xp + " XP"),
     ),
-    el("progress", { value: completed, max: steps.length, "aria-label": "Completed practice steps" }),
+    el("progress", { value: completed.length, max: steps.length, "aria-label": "Completed practice steps" }),
   );
-  const list = el("ol", { class: "stop-list" });
+  const stepIds = new Set(steps.map(({ id }) => id));
+  if (!stepIds.has(selectedId)) selectedId = nextID ?? steps[0].id;
+  const list = el("ol", { class: "quest-map", "aria-label": "Practice skills in route order" });
   for (const [index, step] of steps.entries()) {
     const next = nextID === step.id;
-    const status = step.done ? "Done" : next ? "Up next" : "";
-    const stop = el("li", { class: "stop" + (step.done ? " is-done" : next ? " is-next" : "") },
-      el("span", { class: "stop-dot", "aria-hidden": "true" }, step.done ? "✓" : String(index + 1)),
-      el("article", { class: "stop-body", "aria-current": next ? "step" : undefined },
-        el("div", { class: "stop-header" },
-          el("h3", {}, step.name),
-          el("span", { class: "duration" }, step.minutes + " min"),
-        ),
-        el("p", { class: "reason" }, step.reason),
-        el("p", { class: "exercise" }, step.exercise),
-        el("div", { class: "stop-actions" },
-          status ? el("span", { class: "stop-status" }, status) : "",
-          action(step.done ? "Undo completion" : "Mark done", () => updateProgress(step), "small", {
-            "data-request": "",
-            "aria-label": step.done ? "Undo completion for " + step.name : "Mark " + step.name + " done",
-            id: "progress-" + step.id,
-          }),
-        ),
-      ),
+    const selected = selectedId === step.id;
+    const position = mapPosition(index);
+    const outgoing = index + 1 === steps.length ? "" :
+      index % 3 === 2 ? " track-down" : position.row % 2 === 0 ? " track-right" : " track-left";
+    const state = step.done ? "Done" : next ? "Up next" : "";
+    const button = el("button", {
+      type: "button",
+      class: "quest-node" + (step.done ? " is-done" : next ? " is-next" : ""),
+      id: "quest-" + step.id,
+      tabindex: selected ? 0 : -1,
+      "aria-pressed": String(selected),
+      "aria-current": next ? "step" : undefined,
+      "aria-controls": "quest-detail",
+    },
+    el("span", { class: "node-number" }, step.done ? "✓" : String(index + 1).padStart(2, "0")),
+    el("span", { class: "node-name" }, step.name),
+    state ? el("span", { class: "node-status" }, state) : "");
+    button.addEventListener("click", () => selectQuest(step.id, "detail"));
+    button.addEventListener("keydown", (event) => navigateMap(event, index, position));
+    const stop = el("li", { class: "quest-tile" + outgoing,
+      style: "--column:" + (position.column + 1) + ";--row:" + (position.row + 1) }, button,
     );
     list.append(stop);
   }
-  ui["route-content"].append(list);
+  const frame = el("div", { class: "map-frame" }, list);
+  const known = new Map(snapshot.profile.skills.map(({ id, level }) => [id, level]));
+  const bypassed = new Map();
+  for (const step of steps) {
+    const parent = skillsById.get(step.id).parent_id;
+    if (known.has(parent) && !stepIds.has(parent) && !snapshot.profile.excluded.includes(parent)) {
+      if (!bypassed.has(parent)) bypassed.set(parent, []);
+      bypassed.get(parent).push(step.name);
+    }
+  }
+  if (bypassed.size) {
+    const skills = [];
+    for (const [id, children] of bypassed) {
+      skills.push(el("li", {}, el("strong", {}, skillNames.get(id)),
+        " (" + levels[known.get(id) - 1].toLowerCase() + ") meets the prerequisite for " + children.join(", ") + "."));
+    }
+    frame.append(el("details", { class: "route-brief" }, el("summary", {}, "Prerequisites you already meet"),
+      el("ul", {}, ...skills)));
+  }
+  ui["route-content"].append(frame,
+    el("p", { class: "map-help" }, "Select a station or move with the arrow keys. Completed quests earn 1 route XP per estimated minute."),
+  );
+  renderQuest();
+}
+
+function mapPosition(index) {
+  const row = Math.floor(index / 3);
+  return { row, column: row % 2 === 0 ? index % 3 : 2 - index % 3 };
+}
+
+function navigateMap(event, index, position) {
+  const last = snapshot.steps.length - 1;
+  const { row, column } = position;
+  const direction = row % 2 === 0 ? 1 : -1;
+  const adjacent = (targetRow) => targetRow * 3 + (targetRow % 2 === 0 ? column : 2 - column);
+  const targets = {
+    ArrowLeft: index - direction,
+    ArrowRight: index + direction,
+    ArrowUp: adjacent(row - 1),
+    ArrowDown: adjacent(row + 1),
+    Home: 0,
+    End: last,
+  };
+  if (targets[event.key] === undefined) return;
+  event.preventDefault();
+  const target = targets[event.key];
+  if (target >= 0 && target <= last) selectQuest(snapshot.steps[target].id, "node");
+}
+
+function selectQuest(id, focus) {
+  const previous = document.getElementById("quest-" + selectedId);
+  if (previous) {
+    previous.tabIndex = -1;
+    previous.setAttribute("aria-pressed", "false");
+  }
+  selectedId = id;
+  const node = document.getElementById("quest-" + id);
+  node.tabIndex = 0;
+  node.setAttribute("aria-pressed", "true");
+  renderQuest(true);
+  if (focus === "detail") document.getElementById("quest-title").focus();
+  if (focus === "node") node.focus();
+}
+
+function renderQuest(animate = false) {
+  const detail = ui["quest-detail"];
+  const step = snapshot.steps.find(({ id }) => id === selectedId);
+  detail.hidden = !step;
+  if (!step) return;
+  const next = snapshot.next_id === step.id;
+  const status = step.done ? "Completed" : next ? "Up next" : "Pending";
+  const parent = skillsById.get(step.id).parent_id;
+  const inRoute = snapshot.steps.some(({ id }) => id === parent);
+  const known = snapshot.profile.skills.find(({ id }) => id === parent);
+  const excluded = snapshot.profile.excluded.includes(parent);
+  const content = el("div", { class: animate ? "quest-reveal" : undefined },
+    el("div", { class: "quest-meta" }, el("span", {}, status), el("span", {}, step.minutes + " min / " + step.minutes + " XP")),
+    el("h2", { id: "quest-title", tabindex: "-1" }, step.name),
+    el("p", { class: "quest-reason" }, step.reason),
+  );
+  if (parent !== null) {
+    const name = skillNames.get(parent);
+    if (inRoute) {
+      content.append(action("View prerequisite " + name, () => selectQuest(parent, "detail"), "quiet"));
+    } else if (excluded) {
+      content.append(el("p", { class: "quest-prerequisite" }, name + " is excluded from this route."));
+    } else if (known) {
+      content.append(el("p", { class: "quest-prerequisite" }, name + " stays off this route because your " + levels[known.level - 1].toLowerCase() + " level meets the prerequisite."));
+    }
+  }
+  content.append(
+    el("h3", {}, "Practice"),
+    el("p", { class: "quest-exercise" }, step.exercise),
+    el("div", { class: "quest-actions" },
+      action(step.done ? "Undo completion" : "Mark done", () => updateProgress(step), step.done ? "quiet" : "main", {
+        "data-request": "",
+        "aria-label": step.done ? "Undo completion for " + step.name : "Mark " + step.name + " done",
+        id: "progress-" + step.id,
+      }),
+      !next && snapshot.next_id !== null ? action("Go to next skill", () => selectQuest(snapshot.next_id, "detail")) : "",
+      action("Back to map", () => document.getElementById("quest-" + step.id).focus(), "quiet", { class: "button button-quiet map-return" }),
+    ),
+  );
+  detail.replaceChildren(content);
+  document.getElementById("progress-" + step.id).disabled = busy || conflict;
 }
 
 function renderNext() {
@@ -331,13 +445,12 @@ function renderNext() {
   );
   ui["next-content"].append(
     el("h2", { id: "next-title" }, step.name),
-    el("p", { class: "next-time" }, step.minutes + " min estimated"),
-    el("p", { class: "next-exercise" }, step.exercise),
     button,
   );
   if (coach) {
     ui["next-content"].append(el("div", { class: "coach-answer", tabindex: "-1", id: "coach-answer" },
       el("h3", {}, coach.source === "model" ? "Local model exercise" : "Built-in exercise"),
+      coach.source === "fallback" ? el("p", {}, "The local coach couldn’t return an exercise. You can practice with this one.") : "",
       el("p", {}, coach.exercise),
       el("h4", {}, "Check your work"),
       el("p", {}, coach.check),
@@ -383,6 +496,8 @@ function showChanges(previous, current) {
     if (steps.length) details.append(el("p", {}, el("strong", {}, label + " "), steps.map((step) => step.name).join(", ")));
   }
   if (changes.every(([, steps]) => steps.length === 0)) details.append(el("p", {}, "The same practice steps are in the same order."));
+  const kept = current.steps.filter((step) => step.done && before.get(step.id)?.done).length;
+  if (kept) details.append(el("p", {}, "Kept " + kept + " completed " + (kept === 1 ? "step." : "steps.")));
   container.append(details);
   ui["route-progress"].before(container);
 }
@@ -436,6 +551,7 @@ function saveRoute(profile, button) {
     : request("/profiles", "POST", profile);
   return mutation(work, (updated) => {
     snapshot = updated;
+    selectedId = updated.next_id;
     editing = false;
     coach = null;
     renderWorkspace();
@@ -458,11 +574,12 @@ function updateProgress(step) {
       if (updated.next_id !== snapshot.next_id) coach = null;
       snapshot = updated;
       renderWorkspace();
-      announce(step.done ? "Completion cleared for " + step.name + "." : step.name + " marked done.");
-      document.getElementById("progress-" + step.id)?.focus();
+      announce(step.done ? "Completion cleared for " + step.name + "." : step.name + " marked done. " + step.minutes + " XP earned.");
     },
     button,
-  );
+  ).then(() => {
+    if (ui.notice.hidden) document.getElementById("progress-" + step.id)?.focus();
+  });
 }
 
 async function askCoach(step) {
@@ -531,4 +648,83 @@ ui["try-example"].addEventListener("click", () => {
   saveRoute(example, ui["try-example"]);
 });
 
+function drawWorld() {
+  const canvas = ui.world;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  function paint(color, x, y, width, height) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, width, height);
+  }
+  function mountain(center, top, halfWidth, color, light) {
+    for (let x = center - halfWidth; x < center + halfWidth; x += 2) {
+      const distance = Math.abs(x - center) / halfWidth;
+      const y = top + Math.floor(distance * (84 - top) / 2) * 2;
+      paint(color, x, y, 2, 86 - y);
+      if (x <= center && y < top + 13) paint(light, x, y, 2, Math.min(6, 14 - (y - top)));
+    }
+  }
+  paint("#252747", 0, 0, 200, 116);
+  paint("#383255", 0, 25, 200, 61);
+  paint("#514064", 0, 43, 200, 43);
+  paint("#73516a", 0, 58, 200, 28);
+  for (const [x, y] of [[11,18],[23,37],[39,16],[48,27],[77,12],[88,24],[104,16],[120,31],[135,13],[176,13],[185,31],[194,7]]) {
+    paint("#a696a8", x, y, 1, 1);
+  }
+  for (const [width, y, height] of [[12, 17, 2], [18, 19, 2], [22, 21, 13], [18, 34, 3], [12, 37, 2]]) {
+    paint("#ffdc87", 157 - Math.floor(width / 2), y, width, height);
+  }
+  paint("#e29d77", 146, 32, 22, 2);
+  paint("#73516a", 139, 35, 36, 1);
+  paint("#9a6680", 9, 48, 27, 2);
+  paint("#9a6680", 17, 46, 15, 2);
+  paint("#9a6680", 101, 51, 23, 2);
+  paint("#9a6680", 115, 53, 21, 2);
+  mountain(30, 50, 42, "#3e3557", "#967389");
+  mountain(73, 30, 47, "#414064", "#c0a1a4");
+  mountain(103, 48, 37, "#4d4766", "#a78495");
+  mountain(158, 50, 47, "#413a5a", "#a98291");
+  mountain(187, 55, 31, "#4e4261", "#a98291");
+  paint("#34354d", 0, 82, 200, 10);
+  paint("#242740", 0, 91, 200, 25);
+  for (const [x, y, h] of [[2,80,11],[12,73,17],[27,78,12],[38,77,13],[158,77,16],[180,71,22],[190,75,18]]) {
+    paint("#252a42", x + 2, y, 2, h);
+    paint("#252a42", x + 1, y + 3, 4, h - 5);
+    paint("#252a42", x, y + 6, 6, h - 8);
+  }
+  paint("#97736b", 0, 97, 200, 2);
+  paint("#665267", 0, 103, 200, 1);
+  for (let x = 2; x < 200; x += 8) paint("#7a5761", x, 99, 4, 5);
+
+  // Carriage, engine and the headlight are drawn on the same pixel grid as the terrain.
+  paint("#161a30", 47, 92, 91, 5);
+  paint("#573b55", 48, 77, 36, 15);
+  paint("#af746f", 49, 77, 34, 2);
+  paint("#9f6370", 46, 75, 40, 2);
+  for (let x = 52; x < 80; x += 9) paint("#ffce78", x, 81, 5, 4);
+  paint("#af746f", 49, 88, 34, 1);
+  paint("#a95767", 90, 75, 39, 17);
+  paint("#d07b71", 90, 74, 39, 3);
+  paint("#ffbd75", 90, 88, 42, 2);
+  paint("#a95767", 90, 69, 16, 9);
+  paint("#e1a383", 88, 66, 20, 3);
+  paint("#ffe194", 95, 71, 7, 7);
+  paint("#1c2237", 117, 69, 6, 9);
+  paint("#ac7886", 116, 68, 8, 2);
+  paint("#fcd981", 129, 79, 4, 7);
+  paint("#e7ac78", 133, 80, 3, 4);
+  paint("#8c626a", 136, 81, 7, 2);
+  for (const x of [52, 74, 94, 105, 119]) {
+    paint("#161a30", x, 91, 8, 5);
+    paint("#bb8581", x + 2, 93, 4, 2);
+  }
+  paint("#9f789c", 120, 62, 5, 2);
+  paint("#9f789c", 123, 59, 5, 2);
+  paint("#9f789c", 128, 57, 7, 2);
+  paint("#9f789c", 133, 54, 10, 2);
+  paint("#554562", 0, 109, 200, 1);
+  for (let x = 3; x < 200; x += 13) paint("#554562", x, 112 + (x % 3), 4, 1);
+}
+
+drawWorld();
 boot();
