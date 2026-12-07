@@ -1,0 +1,52 @@
+# Proxify requirements and evidence
+
+The five core rows each count once. A completed row has working behavior, a repeatable test and an on-screen demonstration. The submission table counts the seven items in the starter checklist separately. Percentages describe our evidence on 7 December 2026. The judge assigns the score. [Original requirements](challenge.md)
+
+## Core capabilities
+
+| Proxify requirement | What a learner can do | Repeatable evidence | Completion |
+|---|---|---|---:|
+| Skill profile | Save skills, proficiency levels, years of experience and a goal. Resume the owned route from another browser. | [Account journey](../tests/hosted-browser.test.mjs) | 100% |
+| Gap analysis | Inspect the missing skills derived from the starter graph, add a target and exclude a skill. | [Planner tests](../src/planner.rs), [browser replan](../tests/browser.test.mjs) | 100% |
+| Learning path | Follow prerequisite order. Each station explains the exercise, its place on the path and the estimated practice time. | [Planner tests](../src/planner.rs) | 100% |
+| Progress check | Mark a station done, see what comes next, undo, replan and inspect the journal. A competing edit cannot overwrite newer progress. | [Router tests](../tests/router.rs), [PostgreSQL tests](../tests/hosted.rs) | 100% |
+| Agent feature | Request a tailored exercise from Ollama. With the model unavailable, the learner can continue with the built-in exercise. | [Coach tests](../src/coach.rs), [screen recording](demo.mp4) | 100% |
+
+**Core coverage: 5 of 5 (100%).** The recording demonstrates the five capabilities. Automated coverage here means the named acceptance cases passed. It is separate from line coverage.
+
+## Submission checklist
+
+| Required item | Evidence or outstanding action | Completion |
+|---|---|---:|
+| Public repository | The entry and commit history are available in the [public repository](https://github.com/endritv/beyond-skills-app). | 100% |
+| README | Rust stack, Compose startup, offline mode, coach setup and verification commands. [README](../README.md) | 100% |
+| Stack entered in the submission form | Rust was selected by the developer and used for the service. The private form entry and tier assignment have not been independently verified. | 0% for the form action |
+| Demo video | Screen recording under three minutes. [Watch or download](https://raw.githubusercontent.com/endritv/beyond-skills-app/main/docs/demo.mp4) | 100% for the artifact |
+| Decision log | Decisions and reasons in the supplied work-log format, under 200 lines. [Decision log](../.worklog/README.md) | 100% |
+| Agent configuration and logs | Repository instructions and reviewed extracts with tool names and timestamps. [Configuration](../AGENTS.md) · [Session extracts](../.worklog/sessions/) | 100% |
+| Original Git history | First commit `355db98` landed 7 December after kick-off on 4 December. Subsequent changes are individual commits. [History](https://github.com/endritv/beyond-skills-app/commits/main) | 100% |
+
+**Checklist readiness: 6 of 7 (86%, rounded).** Final submission on the Proxify dashboard is still pending. The deadline is 9 December at 09:00 CET.
+
+## Eligibility and materials
+
+| Rule | Evidence or status |
+|---|---|
+| Solo entry with coding agents | One developer directed a manager and four workers. The project includes sanitized session evidence. |
+| First commit after kick-off, history preserved | Kick-off was 4 December at 09:00 CET. The first project commit was 7 December at 16:02 CET. |
+| Assigned stack | The developer identified Rust as the selected stack. The private dashboard is the authority for eligibility. |
+| No client materials or secrets | The demo uses a synthetic account and original exercises. The Compose secret lives outside the checkout. A redacted Git-history scan runs in security CI. |
+| Screen recording only, maximum three minutes | The hosted recording runs 95 seconds and includes both a real model response and the offline fallback. |
+
+## Extensions and judging evidence
+
+| Extension | What the app records or shows | Evidence |
+|---|---|---|
+| Public map discovery | Real count of distinct accounts with a saved map. One account saving twice counts once. | [Hosted router](../tests/hosted.rs) |
+| Accounts and mobile resume | Name/email registration, cookie sessions, owned maps and a second browser returning to saved progress. | [Mobile journey](../tests/hosted-browser.test.mjs) |
+| Playable route and developer tiers | Six ranks, animated promotions, reduced motion, reversible XP and an opt-in comparison of distinct accounts on the same map. | [Rank journeys](../tests/rank.test.mjs) |
+| Learning material and knowledge checks | Primary sources on stations, server-graded answers, dated account evidence that persists after sign-out. | [Learning tests](../tests/learning.rs) |
+| Credential preparation | Issuer links, individual preparation milestones, private personal credentials and a learner-reported award. | [Learning sources](learning-resources.md) |
+| Seeded catalog | Roles, projects, stacks, exercises and targets come from versioned catalog data. | [Catalog seed](../seeds/catalog-v1.json), [migrations](../migrations/) |
+
+The challenge uses extensions as a tiebreaker. Code idiomaticity and the quality of the agent experience are qualitative judging criteria. The repository supplies implementation and failure-path evidence for both.

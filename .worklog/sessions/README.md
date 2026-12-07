@@ -23,3 +23,5 @@ The following excerpts add the engineering context behind the event logs. They c
 The same four workers returned for the named profiles and larger catalog. The coach worker took the browser QA assignment. The decision log links the work to its commits. The original private sessions stay on the developer's computer.
 
 For developer tiers, the planner worker wrote the scoring rules, the service worker calculated peer scores within the journal read transaction, and the interface worker built the promotion stamp. The browser worker checked the comparison before and after a tie, after undo, and with reduced motion enabled.
+
+For the account edition the four workers split registration and sessions, PostgreSQL persistence, the learning catalog, and the mobile journey. The manager integrated the Docker stack, ran a real database restart with a saved route, and upgraded the offline SQLite library after RustSec flagged it. Catalog tests edited a database exercise and confirmed that the planner picked up the change after restart.

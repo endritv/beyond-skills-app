@@ -21,4 +21,4 @@ The references informed the design brief. Roadmap.sh organizes learning around r
 
 ## After the local demo
 
-Require private accounts before opening a shared installation to learners. The proposed flows cover a second device, a shared computer and a session that expires during an exercise. [Hosted authentication plan](authentication-plan.md)
+The account edition implements registration, private maps and cross-device return with PostgreSQL. The release plan includes the verification checks and remaining submission action. [Account journeys](hosted-journeys.md) · [Proxify checklist](proxify-checklist.md)

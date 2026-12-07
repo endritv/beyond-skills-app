@@ -1,5 +1,7 @@
 # Developer profiles and progress
 
+For the PostgreSQL account edition, start with [browse, register, save and return](hosted-journeys.md). The local roster steps below describe how to reopen existing offline profiles. Both editions share the same skill planner and route controls.
+
 ## Earn a developer tier
 
 1. Open a saved profile. Its rank badge shows the current tier, rank points from completed practice and recorded skill levels, and the points needed for the next tier.

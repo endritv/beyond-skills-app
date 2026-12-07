@@ -10,4 +10,6 @@ Use Lean Context for repository reads and searches when available. Write for the
 
 Run formatting, Clippy, tests and the browser journey before publication. Stage explicit files. Record decisions in `.worklog/README.md` ahead of implementation or in the same commit, then tag related commits with a `Decision: Dn` trailer. Keep the original commits. Make changes to a protected branch through a pull request.
 
+For account, catalog or learning changes, read the [hosted journeys](docs/hosted-journeys.md). Use a disposable PostgreSQL database for tests and run the hosted Chromium journey as well as the offline suite. Exercise ownership with two accounts. Put curriculum changes in versioned seeds or a new migration. Existing installations must retain saved progress and edits. Keep database credentials in environment or mounted secrets and use the redacted history scan before publication.
+
 Use the starter graph and synthetic examples. Review public session excerpts and exclude credentials, account identifiers, personal paths and unrelated work. Keep local databases and raw agent sessions outside version control.

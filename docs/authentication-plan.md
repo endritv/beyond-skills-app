@@ -1,6 +1,6 @@
 # Private accounts for a hosted Switchyard
 
-Status: proposed. The hackathon demo runs on loopback and opens directly into the local profile picker. A shared installation needs sign-in before it can accept anyone’s skill history. Today anyone who can reach the service can open its roster, read a journal or mark a station complete.
+Historical proposal. D8 superseded the proposed OpenID Connect flow when the developer requested name, email and password registration. The account edition now uses PostgreSQL, salted Argon2id and revocable browser sessions. For the shipped behavior, read the [account journeys](hosted-journeys.md) and [deployment guide](deployment.md).
 
 ## What a developer should experience
 

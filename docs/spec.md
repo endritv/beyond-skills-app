@@ -12,7 +12,7 @@ A developer picks a destination, records the skills they bring, and gets an orde
 
 ## HTTP contract
 
-All API responses are JSON. The browser saves only its generated profile ID. The service binds to loopback and supports multiple local profiles. No account system.
+The browser sends JSON requests and remembers the last selected profile ID locally. The account edition authorizes requests with an HttpOnly session cookie and owner-scoped queries. The offline edition uses a trusted loopback roster. See the [account and map contract](hosted-journeys.md).
 
 - `GET /api/catalog` returns `{skills:[{id,name,parent_id}],goals:[{id,name}]}`.
 - `POST /api/profiles` takes a profile and returns a snapshot. `GET /api/profiles/{id}` returns that snapshot.
@@ -24,7 +24,7 @@ All API responses are JSON. The browser saves only its generated profile ID. The
 
 The journal includes `rank` with `tier`, `points`, `practice_points`, `skill_points`, `next_tier`, `next_at`, `peer_count` and `ahead_percent`. Award four practice points per distinct completed skill across all goals and one skill point per recorded proficiency level (1–3 per skill). Thresholds are Common 0, Uncommon 6, Rare 15, Epic 30, Legendary 50 and Mythic 75. At Mythic, both next fields are null. Route XP keeps its existing meaning.
 
-Compare against every other saved profile in the same local database, excluding the current profile. At five or more peers, return the whole percentage rounded down of peers scoring strictly lower. Tied peers count in the denominator only. Below five peers return a null percentage. Read the learner and peer scores from a consistent SQLite snapshot. The interface names the cohort and score explicitly. Counts describe profiles, since the local edition has no verified accounts.
+In account mode, compare against other profiles belonging to this account. In the offline edition, use the local roster. Exclude the current profile in both cases. At five or more peers, return the whole percentage rounded down of peers scoring strictly lower. Tied peers count in the denominator only. Below five peers return a null percentage. Read the learner and peer scores from a consistent database snapshot. The interface names the cohort and score explicitly. Counts describe profiles, since the local edition has no verified accounts.
 
 The profile accepts an optional `name` (1–60 trimmed characters when set). Older clients may omit it. The local roster at `GET /api/profiles` returns `{profiles:[{id,name,goal_id}]}` with a display label for every saved developer. The catalog adds `category` (Role, Project or Stack), `description` and `targets` (skill IDs) to each goal.
 
@@ -32,13 +32,13 @@ The profile accepts an optional `name` (1–60 trimmed characters when set). Old
 
 ## Build boundaries
 
-One Rust 2024 binary serves Axum routes and embedded HTML, CSS and JavaScript. A pure planner handles graph traversal and exercises. SQLite stores profiles, completed skill IDs and the journal. HTTP handlers own validation, version conflicts and response codes. A separate Ollama adapter owns the bounded network call and parses its result. CI exercises the real router, SQLite and a controlled model endpoint. The demo uses a real local model for the success case.
+One Rust 2024 binary serves Axum routes and embedded HTML, CSS and JavaScript. A pure planner handles graph traversal and exercises. PostgreSQL stores private accounts, profiles, completed skill IDs, journals, catalog rows, learning evidence and credential progress. SQLite preserves the trusted offline edition. HTTP handlers own validation, version conflicts and response codes. A separate Ollama adapter owns the bounded network call and parses its result. CI exercises the real router with PostgreSQL and SQLite, Chromium, and a controlled model endpoint. The demo uses a real local model for the success case.
 
 ## Architecture decisions
 
 The starter contains a taxonomy. Its parent edges group skills, so interpreting a parent as introductory practice is a curriculum decision. Each destination names a small set of working-level targets. The planner visits the ancestors of each included target first, asks for familiar level on those ancestors, then drops exclusions and skills the learner already knows. It validates identifiers and cycles at startup. Adding ten years of experience changes the coach's context without silently awarding proficiency.
 
-Profile version and completion are updated in the same SQLite transaction. Acquiring the write transaction before the version check makes a second writer observe the committed version and receive HTTP 409. Database work runs on Tokio's blocking pool. The coach reads a snapshot, releases the database and only then calls the model. [SQLite transactions](https://www.sqlite.org/lang_transaction.html)
+Hosted writes lock the owned PostgreSQL profile row, check its revision and commit the state and journal together. The offline edition updates version and completion in the same SQLite transaction. Acquiring the write transaction before the version check makes a second writer observe the committed version and receive HTTP 409. SQLite work runs on Tokio's blocking pool. PostgreSQL uses an async SQLx pool. The coach reads a snapshot, releases the database and only then calls the model. [SQLite transactions](https://www.sqlite.org/lang_transaction.html)
 
 The route handlers use Axum's typed extractors and shared state. The domain stays independent of HTTP and persistence. The router integration tests can therefore run the production routes against a temporary database and a controlled model endpoint. [Axum](https://docs.rs/axum/latest/axum/)
 
@@ -46,4 +46,6 @@ Ollama receives the next skill, goal, experience, existing skills and practice b
 
 ## Verification
 
-The planner tests cover all 17 destination orders, shared prerequisites, exclusions, levels and returning completions. Router tests cover concurrent writers, process reopen, profile isolation and model failure. A Chromium test drives the same controls as a learner, including two tabs and a phone-sized viewport. GitHub Actions runs these on pushes and pull requests. [GitHub's Rust CI guide](https://docs.github.com/en/actions/tutorials/build-and-test-code/rust)
+The datastore and HTTP contract for opting into a map comparison are documented in the [account journeys](hosted-journeys.md). The hosted rank badge uses that aggregate for peer standing. Its tier and points still come from the learner’s saved journal.
+
+The planner tests cover all 23 destination orders, shared prerequisites, exclusions, levels and returning completions. Router tests cover concurrent writers, process reopen, profile isolation and model failure. A Chromium test drives the same controls as a learner, including two tabs and a phone-sized viewport. GitHub Actions runs these on pushes and pull requests. [GitHub's Rust CI guide](https://docs.github.com/en/actions/tutorials/build-and-test-code/rust)
