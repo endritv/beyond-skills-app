@@ -4,7 +4,7 @@ Switchyard turns a developer's skills and goal into a playable learning map. Pic
 
 Built with Rust 2024, Axum, Tokio, SQLx and PostgreSQL. One Rust executable serves the browser interface and API. SQLite is available for earlier, offline installations. Node is needed for browser tests.
 
-[Watch the 78-second screen recording](https://raw.githubusercontent.com/endritv/beyond-skills-app/main/docs/demo.mp4)
+[Watch the 84-second screen recording](https://raw.githubusercontent.com/endritv/beyond-skills-app/main/docs/demo.mp4)
 
 ![Avery's signed-in Inventory API route after earning the Uncommon tier and 25 XP](docs/preview.png)
 
@@ -36,6 +36,10 @@ Open [the offline planner](http://127.0.0.1:3000). Anyone on that installation c
 
 ## Read your progress
 
+On a phone, open a saved route and choose **Continue practice** to jump to the next unfinished exercise. Once every station is done, **Review practice** reopens a completed exercise.
+
+When you start another map, open **Reuse my starting skills** and choose one of your saved routes. The preview shows which ratings meet the new route’s requirements. Pick the skills to bring over, edit their levels if needed, then choose **Build route**. Each route keeps its own completed practice and XP.
+
 - **Known skills** are your self-assessed levels. Edit your starting point to record that you have become familiar, working or confident in a skill.
 - **Completed skills** are exercises you marked done. The journal includes completions from previous destinations. Undoing an exercise removes it from the current completion record.
 - **Route progress** counts completed stations on the selected route. Each completed station earns one XP per estimated practice minute. Undo reverses the award. XP measures the practice on this route. It does not measure elapsed time.
@@ -64,6 +68,8 @@ ollama pull qwen2.5:3b
 ```
 
 Use **Get coached exercise** on the next unfinished skill. The model receives the goal, known skills and levels, years of experience, and the next exercise. It returns a practice task and an observable check. The interface labels a successful response **Local model exercise**. With Ollama stopped, an invalid response or a 30-second timeout, **Built-in exercise** lets the learner carry on. The core planner runs without a model download or API key.
+
+In the account edition, a missed knowledge check unlocks **Get practice for this check** at that station. The coach gives you an exercise, an expected result and a link back to the lesson. Each of the 24 checks has a written exercise to use when the model is unavailable. Try the check again when you’re ready.
 
 | Environment variable | Default | Purpose |
 |---|---|---|

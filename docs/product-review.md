@@ -4,6 +4,8 @@ Reviewed 7 December 2026 against commit `5a8ea52`. For the **9 December, 09:00 C
 
 ## What a learner sees today
 
+The measurements below are the baseline from the review. The [returning-to-practice specification](spec.md#returning-to-practice) records the five changes implemented from it, including the starting-skills preview.
+
 Chromium measurements used a fresh hosted account with a Mechanist and a saved Inventory API route at 0 of 7 stations. Positions are CSS pixels from the top of the document immediately after opening the route. These measurements describe one journey. Estimating abandonment would require usage data or learner interviews.
 
 | Viewport | Route title | First station | Top of “Mark API done” | Scroll to see the whole button |
@@ -14,7 +16,14 @@ Chromium measurements used a fresh hosted account with a Mechanist and a saved I
 
 The route opens with its heading focused and the page still at the top. The promotional artwork, account controls and rank summary precede the exercise. Tapping a station brings its task into view. Tabbing from the first station visits the journal before the completion control. Axe reported zero violations under the automated WCAG A/AA checks at these sizes, and none of the three pages overflowed horizontally. Manual keyboard testing exposed the extra navigation. In a separate signed-out walkthrough, the first Explore control started at y=807 on the 390px phone and y=903 on desktop. [Page structure](../web/index.html) · [Route renderer](../web/app.js)
 
-## Changes to make before the deadline
+## Results from the implemented flows
+
+- Chromium held back a real saved-route response while a learner opened another route, started a draft or switched accounts. The newer screen and remembered selection survived. A temporary service failure kept the route available for keyboard retry. [Route-switch regressions](../tests/hosted-browser.test.mjs)
+- At 320px and 390px, **Continue practice** fit on the first screen. After activation, focus moved to the exercise. One Tab reached its completion control. A completed route offered review. [Phone journeys](../tests/hosted-browser.test.mjs)
+- All 24 graded stations have a written follow-up exercise. In three live FastAPI trials, the local model used Pydantic validation and identified the expected HTTP 422 response. Two answers closely followed the written exercise. Disconnecting the model returned that exercise directly and preserved the saved progress. [Coach and ownership tests](../tests/hosted.rs)
+- A learner copied selected ratings from one map into a second. The preview recognized SQL as a met prerequisite and Familiar PostgreSQL as a skill still needing practice. The new map started with zero completed stations and the original retained its practice history. [Starting-skills journey](../tests/hosted-browser.test.mjs)
+
+## Original priorities
 
 | Order | Change and learner flow | How to prove it |
 |---|---|---|

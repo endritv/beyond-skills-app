@@ -8,6 +8,12 @@
 
 A returning account without a saved character sees the same picker. With no pending map, Switchyard reopens the remembered route when available or shows the directory with the account’s saved routes. Open **Saved routes** to resume a route from this browser or another device. A route without its own name uses the account’s display name. Numbered labels distinguish duplicate names.
 
+## Return to practice or start another map
+
+On a saved route, phone users can choose **Continue practice** to open the first unfinished station. Focus lands on the exercise and the next Tab reaches its completion control. After a missed check, choose **Get practice for this check** for a task on that topic. Returning to the station restores the offer until you pass. You can still review a fully completed route.
+
+When building a second map, open **Reuse my starting skills**. Pick a saved route and review the ratings that meet a requirement, need more practice or fall outside the new route. Clear any skills you want to leave behind and choose **Use selected skills**. Existing ratings in the draft keep their levels. **Build route** saves the new starting point. **Back to maps** discards the draft.
+
 ## Choose or change your character
 
 The Cartographer, Mechanist, Signal Keeper and Archivist each have a male and a female portrait. Select a portrait to preview it at your current account rank and see the score needed for the next tier. Choose **Confirm character** to save it. If the choices fail to load, choose **Retry characters**. If the save fails, your choice stays selected so you can confirm again.

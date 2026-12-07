@@ -36,17 +36,18 @@ The five core rows each count once. A completed row has working behavior, a repe
 | First commit after kick-off, history preserved | Kick-off was 4 December at 09:00 CET. The first project commit was 7 December at 16:02 CET. |
 | Assigned stack | The developer identified Rust as the selected stack. The private dashboard is the authority for eligibility. |
 | No client materials or secrets | The demo uses a synthetic account and original exercises. The Compose secret lives outside the checkout. A redacted Git-history scan runs in security CI. |
-| Screen recording only, maximum three minutes | The hosted recording runs 78 seconds. It shows character selection, a promotion to Epic, a real model response and the built-in fallback. |
+| Screen recording only, maximum three minutes | The hosted recording runs 84 seconds. It shows character selection, a promotion to Epic, a real model response and the built-in fallback. |
 
 ## Extensions and judging evidence
 
 | Extension | What the app records or shows | Evidence |
 |---|---|---|
 | Public map discovery | Real count of distinct accounts with a saved map. One account saving twice counts once. | [Hosted router](../tests/hosted.rs) |
-| Accounts and mobile resume | Name/email registration, cookie sessions, owned maps and a second browser returning to saved progress. | [Mobile journey](../tests/hosted-browser.test.mjs) |
+| Accounts and mobile resume | The newest route choice survives a delayed restore. Continue opens the next unfinished exercise on a phone with keyboard or touch. | [Mobile and route-switch tests](../tests/hosted-browser.test.mjs) |
 | Account characters | Eight characters across four classes, each with a starting portrait and an earned veteran uniform. Six illustrated settings and frames show the account rank. The first-choice preview carries the chosen map through retries. Changing character keeps skills and practice. | [Character API tests](../tests/hosted.rs), [browser journeys](../tests/hosted-browser.test.mjs) |
 | Playable route and developer tiers | Six ranks, animated promotions, reduced motion, reversible XP and an opt-in comparison of distinct accounts on the same map. | [Rank journeys](../tests/rank.test.mjs) |
-| Learning material and knowledge checks | Primary sources on stations, server-graded answers, dated account evidence that persists after sign-out. | [Learning tests](../tests/learning.rs) |
+| Learning material and knowledge checks | All 51 default-map stations link to learning material. Twenty-four have a graded check and follow-up practice after a miss. A passed check follows the account across maps. | [Learning tests](../tests/learning.rs) · [Coach tests](../tests/hosted.rs) |
+| Reuse starting skills | Preview which ratings from an owned route satisfy a second destination and choose which to copy. A new route starts with zero completed practice. | [Hosted journeys](../tests/hosted-browser.test.mjs) |
 | Credential preparation | Issuer links, individual preparation milestones, private personal credentials and a learner-reported award. | [Learning sources](learning-resources.md) |
 | Seeded catalog | Roles, projects, stacks, exercises and targets come from versioned catalog data. | [Catalog seed](../seeds/catalog-v1.json), [migrations](../migrations/) |
 

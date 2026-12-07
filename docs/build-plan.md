@@ -13,7 +13,7 @@ The challenge closes December 9 at 09:00 CET. The first milestone is a learning 
 ## Interaction criteria for the map
 
 - A learner can distinguish the current checkpoint, completed work, and an upcoming skill without relying on color. Selecting a checkpoint reveals its task, estimate and reason.
-- Inspecting a later checkpoint leaves progress untouched. The coach always names the next unfinished skill it is helping with.
+- Inspecting a later checkpoint leaves progress untouched. The next-station coach follows the route. A missed check offers a second exercise for the inspected station.
 - XP derives from saved completion. Reloading, repeated requests and undo cannot duplicate awards. Replanning shows added and removed skills and the completion retained on the route.
 - Desktop and phone layouts expose the same actions. Keyboard focus stays visible. Short motion acknowledges a selection or completion. Reduced-motion settings suppress decorative movement.
 
