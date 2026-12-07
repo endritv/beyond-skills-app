@@ -2,6 +2,7 @@
 
 const storageKey = "switchyard.profile";
 const accountChangeKey = "switchyard.account-change";
+const characterChangeKey = "switchyard.character-change";
 const onboardingGoalKey = "switchyard.character-pending-map";
 const levels = ["Familiar", "Working", "Confident"];
 const ui = Object.fromEntries(
@@ -57,16 +58,20 @@ function saveProfileID(id) {
   }
 }
 
-function notifyAccountChange() {
+function notifyBrowserChange(key) {
   try {
-    localStorage.setItem(accountChangeKey, Date.now() + ":" + Math.random());
+    localStorage.setItem(key, Date.now() + ":" + Math.random());
   } catch {
     // A blocked storage API does not change the signed-in session.
   }
 }
 
 window.addEventListener("storage", (event) => {
-  if (event.key === accountChangeKey) window.location.reload();
+  if (event.key === accountChangeKey) {
+    window.location.reload();
+  } else if (event.key === characterChangeKey && event.newValue && hosted && user) {
+    characterUI?.refresh();
+  }
 });
 window.addEventListener("pageshow", (event) => {
   if (event.persisted && hosted) window.location.reload();
@@ -238,6 +243,7 @@ async function setupHosted(currentUser) {
   });
   characterUI = createCharacterUI({
     ui, request, signOut, announce,
+    onSaved: () => notifyBrowserChange(characterChangeKey),
     switchDeveloper: () => accountUI.showAccount(undefined, false, true),
   });
   characterUI.setAccountBusy(busy);
@@ -265,7 +271,7 @@ function requireCharacterContinuation(goalId) {
   characterUI.requireCharacter(() => {
     if (goalId) chooseHostedMap(goalId);
     else restoreHostedRoute();
-  });
+  }, accountUI.goal(goalId)?.name);
 }
 
 async function restoreHostedRoute() {
@@ -401,7 +407,7 @@ async function recoverAccountSession() {
 
 function acceptAccount(account, goalId) {
   clearHostedAccount(account);
-  notifyAccountChange();
+  notifyBrowserChange(accountChangeKey);
   notice();
   refreshRoster();
   requireCharacterContinuation(goalId);
@@ -414,13 +420,13 @@ async function signOut() {
   try {
     await request("/auth/logout", "POST");
     clearHostedAccount();
-    notifyAccountChange();
+    notifyBrowserChange(accountChangeKey);
     announce("Signed out.");
   } catch (error) {
     if (error.sessionExpired) return;
     if (error.status === 401) {
       clearHostedAccount();
-      notifyAccountChange();
+      notifyBrowserChange(accountChangeKey);
     }
     else notice("Could not sign out. " + error.message, "Try again", signOut);
   } finally {

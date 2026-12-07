@@ -190,6 +190,7 @@
         <button type="button" class="button button-small" id="close-character">Close</button>
       </div>
       <p class="picker-note">Pick a character. Your highest route rank sets the backdrop and frame. Reach Epic to earn a veteran uniform.</p>
+      <p id="character-pending-map" class="picker-note" hidden></p>
       <div id="character-selection-summary" class="character-selection-summary" hidden>
         <span id="character-selection-portrait" class="character-portrait character-selection-portrait">
           <img id="character-selection-image" alt="">
@@ -208,6 +209,7 @@
         <p id="character-status" class="character-status" role="status"></p>
         <div class="character-actions form-actions">
           <button type="submit" class="button button-main" id="confirm-character" disabled>Confirm character</button>
+          <button type="button" class="button button-quiet" id="use-saved-character" hidden>Use saved character</button>
           <button type="button" class="button button-quiet" id="retry-character" hidden>Retry characters</button>
           <button type="button" class="button button-quiet" id="switch-character-account" hidden>Switch developer</button>
           <button type="button" class="button button-quiet" id="character-sign-out" hidden>Sign out</button>

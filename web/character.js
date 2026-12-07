@@ -1,4 +1,4 @@
-export function createCharacterUI({ ui, request, switchDeveloper, signOut, announce }) {
+export function createCharacterUI({ ui, request, switchDeveloper, signOut, announce, onSaved }) {
   const dialog = ui["character-picker"];
   const form = ui["character-form"];
   const choices = ui["character-choices"];
@@ -8,6 +8,7 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
   let selected;
   let continuation;
   let loadError;
+  let saveError;
   let requestId = 0;
   let loading = false;
   let saving = false;
@@ -45,7 +46,7 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
     const summary = ui["character-selection-summary"];
     const image = ui["character-selection-image"];
     const progress = ui["character-rank-progress"];
-    const choice = data?.selected_id && data.choices.find(({ id }) => id === selected);
+    const choice = data?.choices.find(({ id }) => id === selected);
     summary.hidden = !choice;
     if (!choice) {
       image.removeAttribute("src");
@@ -96,6 +97,15 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
     ui["character-sign-out"].disabled = saving || accountBusy;
     ui["retry-character"].hidden = !loadError;
     ui["retry-character"].disabled = loading;
+    ui["use-saved-character"].hidden = !continuation || !available();
+    ui["use-saved-character"].disabled = saving || accountBusy;
+    const hint = ui["character-pending-map"];
+    hint.hidden = !continuation?.goalName;
+    hint.textContent = continuation?.goalName
+      ? "After you confirm, set your starting skills for " + continuation.goalName + "."
+      : "";
+    if (hint.hidden) dialog.removeAttribute("aria-describedby");
+    else dialog.setAttribute("aria-describedby", hint.id);
   }
 
   function setAccountBusy(value) {
@@ -132,6 +142,7 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
   function open() {
     if (dialog.open) return;
     selected = data?.selected_id || null;
+    saveError = undefined;
     ui["character-title"].textContent = continuation ? "Choose your character" : "Change character";
     renderChoices();
     renderControls();
@@ -143,9 +154,10 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
   }
 
   function resume() {
-    const next = continuation;
+    const next = continuation?.next;
     if (!next) return;
     continuation = undefined;
+    renderControls();
     dialog.close();
     next();
   }
@@ -157,6 +169,7 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
     }
     const id = ++requestId;
     const retrying = document.activeElement === ui["retry-character"];
+    let preserveDraft = false;
     loading = true;
     loadError = undefined;
     if (dialog.open) {
@@ -166,7 +179,9 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
     try {
       const result = await request("/character");
       if (id !== requestId) return;
+      preserveDraft = dialog.open && selected !== (data?.selected_id || null);
       data = result;
+      if (dialog.open && !preserveDraft) selected = result.selected_id;
       renderIdentity();
     } catch (error) {
       if (id !== requestId || error.sessionExpired) return;
@@ -174,7 +189,7 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
     } finally {
       if (id === requestId) {
         loading = false;
-        if (continuation && available()) {
+        if (continuation && available() && !preserveDraft && !loadError) {
           resume();
         } else if (continuation || dialog.open) {
           if (!dialog.open) open();
@@ -185,7 +200,7 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
             renderChoices();
             renderControls();
             renderSelection();
-            status.textContent = loadError || "";
+            status.textContent = saveError || loadError || "";
             const focusTarget = focusedChoice
               ? [...choices.querySelectorAll("input")].find(({ value }) => value === focusedChoice)
               : retrying ? choices.querySelector("input") || ui["retry-character"] : undefined;
@@ -196,12 +211,13 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
     }
   }
 
-  function requireCharacter(next) {
+  function requireCharacter(next, goalName) {
     if (available()) {
       next();
       return;
     }
-    continuation = next;
+    continuation = { next, goalName };
+    renderControls();
     if (data || loadError) open();
     else if (!loading) refresh();
   }
@@ -212,6 +228,7 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
     selected = undefined;
     continuation = undefined;
     loadError = undefined;
+    saveError = undefined;
     loading = false;
     saving = false;
     refreshAfterSave = false;
@@ -220,10 +237,13 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
     status.textContent = "";
     renderIdentity();
     renderSelection();
+    renderControls();
   }
 
   choices.addEventListener("change", (event) => {
     selected = event.target.value;
+    saveError = undefined;
+    if (!loading) status.textContent = loadError || "";
     renderControls();
     renderSelection();
   });
@@ -233,6 +253,7 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
     const id = ++requestId;
     loading = false;
     saving = true;
+    saveError = undefined;
     status.textContent = "Saving your character…";
     renderControls();
     try {
@@ -240,6 +261,7 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
       if (id !== requestId) return;
       data = result;
       renderIdentity();
+      onSaved();
       announce("Character saved.");
       if (continuation) resume();
       else {
@@ -247,7 +269,12 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
         ui["open-character-picker"].focus();
       }
     } catch (error) {
-      if (id === requestId && !error.sessionExpired) status.textContent = error.message;
+      if (id === requestId && !error.sessionExpired) {
+        saveError = error instanceof TypeError
+          ? "Could not confirm your character was saved. Try again."
+          : error.message;
+        status.textContent = saveError;
+      }
     } finally {
       if (id === requestId) {
         saving = false;
@@ -263,8 +290,17 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
   dialog.addEventListener("cancel", (event) => {
     if (continuation || saving) event.preventDefault();
   });
+  dialog.addEventListener("close", () => {
+    if (dialog.open) return;
+    selected = undefined;
+    saveError = undefined;
+    status.textContent = "";
+    choices.querySelectorAll(".character-option").forEach((option) => option.remove());
+    renderSelection();
+  });
   ui["open-character-picker"].addEventListener("click", open);
   ui["close-character"].addEventListener("click", () => dialog.close());
+  ui["use-saved-character"].addEventListener("click", resume);
   ui["retry-character"].addEventListener("click", refresh);
   ui["switch-character-account"].addEventListener("click", switchDeveloper);
   ui["character-sign-out"].addEventListener("click", signOut);

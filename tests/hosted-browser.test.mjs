@@ -63,22 +63,32 @@ async function startMap(page, name = inventory, target = "PostgreSQL") {
   await button(page, "Save this map").tap();
 }
 
-async function selectCharacter(page, id) {
+async function chooseCharacterRadio(page, id) {
   const picker = characterPicker(page);
   await picker.waitFor();
   const option = picker.locator(`input[value="${id}"]`);
   await option.focus();
   await option.press("Space");
   assert.equal(await option.isChecked(), true);
+  return option;
+}
+
+async function selectCharacter(page, id) {
+  const picker = characterPicker(page);
+  await chooseCharacterRadio(page, id);
   await button(picker, "Confirm character").tap();
   await picker.waitFor({ state: "hidden" });
 }
 
-async function register(page, account, character = "cartographer-male") {
+async function submitRegistration(page, account) {
   await page.getByLabel("Display name").fill(account.name);
   await page.getByLabel("Email").fill(account.email);
   await page.getByLabel("Password").fill(account.password);
   await button(page, "Create account").tap();
+}
+
+async function register(page, account, character = "cartographer-male") {
+  await submitRegistration(page, account);
   await selectCharacter(page, character);
   await page.getByRole("heading", { name: "Starting point", exact: true }).waitFor();
 }
@@ -89,6 +99,88 @@ async function login(page, account) {
   await button(page.locator("#account-dialog"), "Sign in").tap();
   await page.locator("#active-developer").getByText(account.name, { exact: true }).waitFor();
 }
+
+test("undoing the station that earned Epic restores the same character in Rare gear", {
+  skip: !databaseUrl && !baseUrl,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 780 }, hasTouch: true, reducedMotion: "reduce" });
+  page.setDefaultTimeout(8_000);
+  const run = randomUUID();
+  const headers = { Origin: origin, "X-Switchyard-Request": "1" };
+  assert.ok((await page.request.post(origin + "/api/auth/register", { headers,
+    data: { name: "Workshop learner", email: run + "@example.test", password: run },
+  })).ok());
+  assert.ok((await page.request.put(origin + "/api/character", { headers, data: { character_id: "mechanist-female" } })).ok());
+  const catalog = await (await page.request.get(origin + "/api/catalog")).json();
+  const skills = catalog.skills.slice(0, 9).map(({ id }, i) => ({ id, level: i === 8 ? 2 : 3 }));
+  const response = await page.request.post(origin + "/api/profiles", { headers,
+    data: { goal_id: "inventory-api", experience_years: 1, skills, added: [], excluded: [] },
+  });
+  assert.ok(response.ok());
+  const route = await response.json();
+  const station = route.steps.find(({ id }) => id === route.next_id);
+  await page.goto(origin);
+  await button(page, "Open Inventory API").tap();
+
+  async function expectUniform(tier, file) {
+    const frame = page.locator('#character-avatar-frame[data-tier="' + tier + '"]');
+    await frame.locator('img[src="/characters/' + file + '.webp"]').waitFor();
+    assert.equal(await frame.locator("img").getAttribute("alt"), "Mechanist, Female");
+    assert.ok((await frame.locator("img").evaluate((img) => getComputedStyle(img).backgroundImage))
+      .includes("/characters/rank-" + tier + ".webp"));
+  }
+  await expectUniform("rare", "mechanist-female");
+  await button(page, "Mark " + station.name + " done").tap();
+  await expectUniform("epic", "mechanist-female-veteran");
+  await page.locator("#quest-" + station.id).tap();
+  await button(page, "Undo completion for " + station.name).tap();
+  await expectUniform("rare", "mechanist-female");
+  await page.reload();
+  await expectUniform("rare", "mechanist-female");
+  const persisted = await (await page.request.get(origin + "/api/character")).json();
+  assert.equal(persisted.selected_id, "mechanist-female");
+  assert.equal(persisted.rank.points, 26);
+});
+
+test("a first choice saved in another tab can finish onboarding without replacing a local candidate", {
+  skip: !databaseUrl && !baseUrl,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ hasTouch: true });
+  const pending = await context.newPage();
+  pending.setDefaultTimeout(8_000);
+  await pending.goto(origin);
+  await startMap(pending);
+  const run = randomUUID();
+  await pending.getByLabel("Display name").fill("Workshop learner");
+  await pending.getByLabel("Email").fill(run + "@example.test");
+  await pending.getByLabel("Password").fill(run);
+  await button(pending, "Create account").tap();
+  const picker = characterPicker(pending);
+  const candidate = picker.locator('input[value="archivist-female"]');
+  await candidate.check();
+  const other = await context.newPage();
+  const untouched = await context.newPage();
+  await other.goto(origin);
+  await untouched.goto(origin);
+  await characterPicker(untouched).waitFor();
+  await selectCharacter(other, "mechanist-female");
+  await characterPicker(untouched).waitFor({ state: "hidden" });
+  await portrait(untouched, "Mechanist, Female").waitFor();
+  const useSaved = button(picker, "Use saved character");
+  await useSaved.waitFor();
+  assert.ok(await candidate.isChecked());
+  await useSaved.tap();
+  await pending.getByRole("heading", { name: "Starting point" }).waitFor();
+  assert.equal(await pending.getByLabel("Destination").inputValue(), "inventory-api");
+  await portrait(pending, "Mechanist, Female").waitFor();
+  assert.equal((await (await pending.request.get(origin + "/api/character")).json()).selected_id, "mechanist-female");
+});
 
 test("phone visitors explore maps, register, save, and return to their own route from another device", {
   timeout: 90_000,
@@ -532,6 +624,7 @@ test("character onboarding keeps a pending map, loads every portrait and follows
   await checkAccessibility(page);
   await page.reload();
   await picker.getByRole("heading", { name: "Choose your character", exact: true }).waitFor();
+  await picker.getByText("After you confirm, set your starting skills for Inventory API.", { exact: true }).waitFor();
   await selectCharacter(page, "cartographer-female");
   await portrait(page, "Cartographer, Female").waitFor();
   const accountRank = page.locator("#character-rank");
@@ -824,4 +917,234 @@ test("all ranked character renders preserve the starting face and hair with six 
   }
   assert.equal(hitRegions.size, 6, "the rank frames clip different areas in Chromium");
   assert.equal(scenePixels.size, 6, "each scene has different artwork");
+});
+
+test("the required character picker preserves the first preview and pending map through retries", {
+  timeout: 45_000,
+  skip: !databaseUrl && !baseUrl ? "set TEST_DATABASE_URL or SWITCHYARD_TEST_URL for the account edition" : false,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 320, height: 780 }, hasTouch: true, reducedMotion: "reduce" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8_000);
+  let reads = 0;
+  const writes = [];
+  const retryStarted = Promise.withResolvers();
+  const releaseRetry = Promise.withResolvers();
+  await page.route("**/api/character", async (route) => {
+    const request = route.request();
+    if (request.method() === "GET") {
+      reads++;
+      if (reads === 1) {
+        await route.fulfill({ status: 503, json: { error: "Temporary character read failure." } });
+        return;
+      }
+    } else if (request.method() === "PUT") {
+      writes.push(request.postDataJSON());
+      if (writes.length === 1) {
+        await route.fulfill({ status: 503, json: { error: "Temporary character save failure." } });
+        return;
+      }
+      if (writes.length === 2) {
+        // The server committed the choice, but its confirmation never reached the browser.
+        const saved = await route.fetch();
+        assert.ok(saved.ok());
+        await route.abort("connectionreset");
+        return;
+      }
+      retryStarted.resolve();
+      await releaseRetry.promise;
+    }
+    await route.continue();
+  });
+
+  const picker = characterPicker(page);
+  const confirm = button(picker, "Confirm character");
+  const summary = picker.locator("#character-selection-summary");
+  const run = randomUUID();
+  await page.goto(origin);
+  await startMap(page);
+  await submitRegistration(page, { name: "Portrait retries", email: "portrait-retries-" + run + "@example.test", password: run });
+  await picker.getByText("Could not load your character. Try again.", { exact: true }).waitFor();
+  assert.equal(await confirm.isDisabled(), true);
+  await button(picker, "Retry characters").tap();
+  await picker.getByRole("radio").first().waitFor();
+  await picker.getByText("After you confirm, set your starting skills for Inventory API.", { exact: true }).waitFor();
+  assert.equal(reads, 2);
+  assert.equal(await summary.isVisible(), false);
+  assert.equal(await confirm.isDisabled(), true);
+
+  const candidate = await chooseCharacterRadio(page, "mechanist-female");
+  await summary.getByRole("img", { name: "Mechanist, Female", exact: true }).waitFor();
+  await summary.getByText("Account rank: Common", { exact: true }).waitFor();
+  await summary.getByRole("progressbar", { name: "Progress to Uncommon", exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(await picker.isVisible(), true);
+  assert.equal(await candidate.isChecked(), true);
+  await checkAccessibility(page);
+  assert.equal(writes.length, 0);
+  assert.equal((await (await page.request.get(origin + "/api/character")).json()).selected_id, null);
+  await confirm.press("Enter");
+  await picker.getByText("Temporary character save failure.", { exact: true }).waitFor();
+  assert.equal(await candidate.isChecked(), true);
+  assert.equal((await (await page.request.get(origin + "/api/character")).json()).selected_id, null);
+  await summary.getByRole("img", { name: "Mechanist, Female", exact: true }).waitFor();
+
+  await confirm.press("Enter");
+  await picker.getByText("Could not confirm your character was saved. Try again.", { exact: true }).waitFor();
+  assert.equal(await candidate.isChecked(), true);
+  assert.equal((await (await page.request.get(origin + "/api/character")).json()).selected_id, "mechanist-female");
+  try {
+    await confirm.press("Enter");
+    await retryStarted.promise;
+    assert.equal(await confirm.isDisabled(), true);
+    await picker.locator("form").evaluate((form) => form.requestSubmit());
+    await page.keyboard.press("Escape");
+    assert.equal(await picker.isVisible(), true);
+  } finally {
+    releaseRetry.resolve();
+  }
+  await picker.waitFor({ state: "hidden" });
+  await portrait(page, "Mechanist, Female").waitFor();
+  await page.getByRole("heading", { name: "Starting point", exact: true }).waitFor();
+  assert.equal(await page.getByLabel("Destination").inputValue(), "inventory-api");
+  assert.deepEqual(writes.map(({ character_id }) => character_id), Array(3).fill("mechanist-female"));
+  assert.equal((await (await page.request.get(origin + "/api/character")).json()).selected_id, "mechanist-female");
+});
+
+async function seedCharacterAccount(api, origin, label, character) {
+  const run = randomUUID();
+  const account = { name: label, email: "character-" + run + "@example.test", password: run };
+  const headers = { Origin: origin, "X-Switchyard-Request": "1" };
+  assert.ok((await api.post(origin + "/api/auth/register", { headers, data: account })).ok());
+  assert.ok((await api.put(origin + "/api/character", { headers, data: { character_id: character } })).ok());
+  return account;
+}
+
+test("required selection offers sign-out and account switch and ignores a delayed old-account read", {
+  timeout: 45_000,
+  skip: !databaseUrl && !baseUrl ? "set TEST_DATABASE_URL or SWITCHYARD_TEST_URL for the account edition" : false,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const api = await request.newContext();
+  t.after(() => api.dispose());
+  const otherAccount = await seedCharacterAccount(api, origin, "Other portrait owner", "archivist-male");
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ hasTouch: true, reducedMotion: "reduce" });
+  page.setDefaultTimeout(8_000);
+  const picker = characterPicker(page);
+  const run = randomUUID();
+  const account = { name: "First portrait owner", email: "first-portrait-" + run + "@example.test", password: run };
+  await page.goto(origin);
+  await startMap(page);
+  await submitRegistration(page, account);
+  await chooseCharacterRadio(page, "cartographer-female");
+  await button(picker, "Sign out").tap();
+  await picker.waitFor({ state: "hidden" });
+  await button(page, "Sign in").waitFor();
+  assert.equal(await page.locator("#character-avatar").getAttribute("src"), null);
+  assert.equal((await (await page.request.get(origin + "/api/auth/me")).json()).user, null);
+
+  let reads = 0;
+  const captured = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  await page.route("**/api/character", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    reads++;
+    if (reads === 1) {
+      await route.fulfill({ status: 503, json: { error: "Read unavailable until retry." } });
+    } else if (reads === 2) {
+      const response = await route.fetch();
+      captured.resolve(response.status());
+      await release.promise;
+      await route.fulfill({ response, headers: { ...response.headers(), "x-test-earlier-account": "1" } });
+    } else await route.continue();
+  });
+  await button(page, "Sign in").tap();
+  await login(page, account);
+  const retry = button(picker, "Retry characters");
+  await retry.waitFor();
+  assert.equal(await picker.locator("#character-pending-map").isVisible(), false);
+  try {
+    await retry.tap();
+    assert.equal(await captured.promise, 200);
+    await button(picker, "Switch developer").tap();
+    await page.getByRole("dialog", { name: "Switch developer", exact: true }).waitFor();
+    await login(page, otherAccount);
+    await portrait(page, "Archivist, Male").waitFor();
+    const lateResponse = page.waitForResponse(response => response.headers()["x-test-earlier-account"] === "1");
+    release.resolve();
+    await (await lateResponse).finished();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await portrait(page, "Archivist, Male").waitFor();
+    assert.equal(await picker.isVisible(), false);
+    assert.equal(await page.getByRole("heading", { name: "Starting point", exact: true }).isVisible(), false);
+    assert.equal((await (await page.request.get(origin + "/api/auth/me")).json()).user.email, otherAccount.email);
+  } finally {
+    release.resolve();
+  }
+});
+
+test("another tab refreshes a saved character without replacing its route or optional draft", {
+  timeout: 45_000,
+  skip: !databaseUrl && !baseUrl ? "set TEST_DATABASE_URL or SWITCHYARD_TEST_URL for the account edition" : false,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ hasTouch: true, reducedMotion: "reduce" });
+  const first = await context.newPage();
+  first.setDefaultTimeout(8_000);
+  await seedCharacterAccount(first.request, origin, "Shared portrait owner", "cartographer-male");
+  assert.ok((await first.request.post(origin + "/api/profiles", {
+    headers: { Origin: origin, "X-Switchyard-Request": "1" },
+    data: { goal_id: "inventory-api", name: "Shared portrait route", experience_years: 0, skills: [], added: [], excluded: [] },
+  })).ok());
+  await first.goto(origin);
+  await button(first, "Open " + inventory).tap();
+  await first.locator("#route-summary").getByText(inventory, { exact: true }).waitFor();
+
+  const second = await context.newPage();
+  second.setDefaultTimeout(8_000);
+  await second.goto(origin);
+  const originalRoute = second.locator("#route-summary").getByText(inventory, { exact: true });
+  await originalRoute.waitFor();
+  await portrait(second, "Cartographer, Male").waitFor();
+  await second.evaluate(() => {
+    window.characterTestStillSamePage = true;
+  });
+  let secondTabWrites = 0;
+  second.on("request", request => {
+    if (request.method() === "PUT" && new URL(request.url()).pathname === "/api/character") secondTabWrites++;
+  });
+  await button(second, "Edit starting point").tap();
+  const experience = second.getByLabel("Years of experience", { exact: true });
+  await experience.fill("17");
+  await button(second, "Change character").tap();
+  const picker = characterPicker(second);
+  assert.equal(await picker.locator("#character-pending-map").isVisible(), false);
+  const candidate = await chooseCharacterRadio(second, "signal-keeper-female");
+  const preview = picker.locator("#character-selection-summary").getByRole("img", { name: "Signal Keeper, Female", exact: true });
+  await preview.waitFor();
+
+  await button(first, "Change character").tap();
+  await selectCharacter(first, "archivist-female");
+  await portrait(first, "Archivist, Female").waitFor();
+  await second.locator('#character-avatar[alt="Archivist, Female"]').waitFor();
+  assert.equal(await candidate.isChecked(), true);
+  await preview.waitFor();
+  assert.equal(await second.evaluate(() => window.characterTestStillSamePage), true);
+
+  await button(picker, "Close").tap();
+  await picker.waitFor({ state: "hidden" });
+  await portrait(second, "Archivist, Female").waitFor();
+  await originalRoute.waitFor();
+  assert.equal(await experience.inputValue(), "17");
+  assert.equal(secondTabWrites, 0);
+  await button(second, "Change character").tap();
+  assert.equal(await picker.locator('input[value="archivist-female"]').isChecked(), true);
+  assert.equal(await picker.locator('input[value="signal-keeper-female"]').isChecked(), false);
 });

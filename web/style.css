@@ -808,6 +808,10 @@ fieldset { border: 0; padding: 0; margin: 1.25rem 0 0; min-width: 0; }
   line-height: 1.35;
 }
 .character-selection-copy strong { color: var(--ink); font-size: .9rem; }
+@media (max-width: 580px) and (min-height: 520px) {
+  .character-picker:has(.character-selection-summary:not([hidden])) { scroll-padding-top: 7.5rem; }
+  .character-selection-summary { position: sticky; top: 0; z-index: 2; }
+}
 #character-rank-progress {
   inline-size: 100%;
   block-size: .8rem;
