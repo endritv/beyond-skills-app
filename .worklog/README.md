@@ -90,3 +90,21 @@
 - **Agent's role** The manager specified the flows, score and ties before assigning implementation and tests.
 - **Commits** Find the related changes with `git log --grep='Decision: D7'`.
 - **Looking back** The badge can sit above the visible area when a learner finishes an exercise. A short promotion notice now reaches them there. The phone tests also exercise the final promotion from Legendary to Mythic by editing a saved skill.
+
+## D8. Put saved maps behind accounts
+
+- **When** Day 4
+- **Context** Developers asked to browse maps before registering, see real participation counts and resume private progress on another device.
+- **Choice** Use Axum with PostgreSQL, unique account counts and owner-scoped queries. Use salted Argon2id for passwords and revocable opaque browser sessions. Keep the previous loopback edition available for existing SQLite data.
+- **Why** A single service can serve the map, authorize each request and revoke a session immediately. The database can commit a progress change and its journal entry together. The challenge demo can still run offline.
+- **Delivery** Four workers own identity, persistence, curriculum and interface. The manager owns integration, containers, security checks and the submission evidence.
+- **Review** The [CTO Advisor](https://github.com/alirezarezvani/claude-skills/tree/main/c-level-advisor/skills/cto-advisor) decision framework informed the comparison. A React rewrite would duplicate the existing, tested map controls. The browser loads separate account and learning modules from the Rust service.
+- **Commits** `git log --grep='Decision: D8'`
+
+## D9. Separate learning evidence from practice
+
+- **When** Day 4
+- **Context** Developers asked where to learn a skill, how to check it and how to prepare for a credential.
+- **Choice** Seed role maps and learning content into PostgreSQL. Link to primary material, grade short questions on the server and keep passed checks, self-assessments, completed exercises and self-reported credentials separate.
+- **Why** A learner can show what they practiced and what they answered correctly. Only the issuer can award an external credential. Versioned seeds allow curriculum updates without embedding new roles in handlers.
+- **Commits** `git log --grep='Decision: D9'`
