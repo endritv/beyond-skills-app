@@ -1,3 +1,6 @@
+mod curriculum;
+
+use curriculum::{destinations, practice};
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
@@ -5,6 +8,10 @@ use serde::{Deserialize, Serialize};
 const FAMILIAR: u8 = 1;
 const WORKING: u8 = 2;
 const CONFIDENT: u8 = 3;
+
+// IDs from 1_000_000 are reserved for Switchyard's extensions to the starter graph.
+const RUST: u32 = 1_000_000;
+const AXUM: u32 = 1_000_001;
 
 #[derive(Debug, Serialize)]
 pub struct Catalog {
@@ -23,17 +30,42 @@ pub struct Skill {
 pub struct Goal {
     pub id: &'static str,
     pub name: &'static str,
-    #[serde(skip)]
-    targets: &'static [u32],
+    pub category: GoalCategory,
+    pub description: &'static str,
+    pub targets: &'static [u32],
+}
+
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+pub enum GoalCategory {
+    Role,
+    Project,
+    Stack,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Profile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub goal_id: String,
     pub experience_years: u8,
     pub skills: Vec<KnownSkill>,
     pub added: Vec<u32>,
     pub excluded: Vec<u32>,
+}
+
+impl Profile {
+    pub fn normalize_name(&mut self) -> Result<(), String> {
+        self.name = self.validated_name()?.map(str::to_owned);
+        Ok(())
+    }
+
+    fn validated_name(&self) -> Result<Option<&str>, String> {
+        let name = self.name.as_deref().map(str::trim);
+        if name.is_some_and(|name| !(1..=60).contains(&name.chars().count())) {
+            return Err("Profile name must have 1 to 60 characters".into());
+        }
+        Ok(name)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -54,26 +86,24 @@ pub struct Step {
 
 impl Catalog {
     pub fn load() -> Result<Self, String> {
-        let skills: Vec<Skill> = serde_json::from_str(include_str!("../skills.json"))
+        let mut skills: Vec<Skill> = serde_json::from_str(include_str!("../skills.json"))
             .map_err(|error| format!("Invalid skill graph: {error}"))?;
-        let goals = vec![
-            Goal {
-                id: "frontend-developer",
-                name: "Frontend Developer",
-                targets: &[21, 22, 26, 9, 521],
+        skills.extend([
+            Skill {
+                id: RUST,
+                name: "Rust".into(),
+                parent_id: None,
             },
-            Goal {
-                id: "inventory-api",
-                name: "Inventory API",
-                targets: &[377, 430, 14, 13],
+            Skill {
+                id: AXUM,
+                name: "Axum".into(),
+                parent_id: Some(RUST),
             },
-            Goal {
-                id: "python-data-stack",
-                name: "Python Data Stack",
-                targets: &[75, 277, 167, 173, 315],
-            },
-        ];
-        let catalog = Self { skills, goals };
+        ]);
+        let catalog = Self {
+            skills,
+            goals: destinations(),
+        };
         let skills = catalog.skill_index();
         if skills.len() != catalog.skills.len() {
             return Err("Duplicate skill ID in graph".into());
@@ -91,13 +121,21 @@ impl Catalog {
                     .parent_id;
             }
         }
+        let mut goal_ids = BTreeSet::new();
         for goal in &catalog.goals {
+            if !goal_ids.insert(goal.id) {
+                return Err(format!("Duplicate goal ID {}", goal.id));
+            }
+            if goal.targets.is_empty() {
+                return Err(format!("Goal {} has no target skills", goal.id));
+            }
             validate_ids(goal.targets.iter().copied(), &skills, "goal targets")?;
         }
         Ok(catalog)
     }
 
     pub fn plan(&self, profile: &Profile, completed: &BTreeSet<u32>) -> Result<Vec<Step>, String> {
+        profile.validated_name()?;
         let goal = self
             .goals
             .iter()
@@ -158,6 +196,25 @@ impl Catalog {
                 reasons.push(format!("{label} prerequisite for {}.", names.join(", ")));
             }
             let skill = skills[&id];
+            let mut parent_id = skill.parent_id;
+            while let Some(parent) = parent_id {
+                let parent_skill = skills[&parent];
+                let parent_required = if goal.targets.contains(&parent) || added.contains(&parent) {
+                    WORKING
+                } else {
+                    FAMILIAR
+                };
+                if levels
+                    .get(&parent)
+                    .is_some_and(|level| *level >= parent_required)
+                {
+                    reasons.push(format!(
+                        "You already meet the {} prerequisite.",
+                        parent_skill.name
+                    ));
+                }
+                parent_id = parent_skill.parent_id;
+            }
             let (exercise, minutes) = practice(skill, required);
             steps.push(Step {
                 id,
@@ -213,157 +270,13 @@ impl Path {
     }
 }
 
-fn practice(skill: &Skill, required: u8) -> (String, u32) {
-    let (exercise, minutes) = match skill.id {
-        5 => (
-            "Create a products table and load five rows into MySQL. Add an index on the SKU column and use EXPLAIN to check a SKU lookup.",
-            45,
-        ),
-        7 => (
-            "Filter an array of product objects by stock count. Verify that an empty array returns no results.",
-            25,
-        ),
-        9 => (
-            "Build a React product list with a search input and an empty-results state. Verify that changing the query updates the list.",
-            55,
-        ),
-        10 => (
-            "Build a Vue product filter using a computed property. Check that the count updates when the query changes.",
-            45,
-        ),
-        13 => (
-            "Package a small API in a Docker image. Run a fresh container and verify that its health endpoint responds through a mapped port.",
-            50,
-        ),
-        14 => (
-            "Create PostgreSQL product and stock tables with a foreign key. Roll back a stock update and verify that the original quantity survives.",
-            55,
-        ),
-        21 => (
-            "Build a product filter form with a visible label, a search field and a submit button. Verify that every control works by keyboard.",
-            35,
-        ),
-        22 => (
-            "Style a product list as a responsive grid. Check that it fits a narrow phone viewport without horizontal scrolling.",
-            40,
-        ),
-        26 => (
-            "Type an inventory record and a function that updates its quantity. Run the type checker against valid input and an invalid string quantity.",
-            45,
-        ),
-        33 => (
-            "Write a Node.js script that loads a stock file asynchronously and prints a total. Run it against a valid file and a missing file.",
-            35,
-        ),
-        49 => (
-            "Build an Express route that looks up a product by SKU. Check that the route returns distinct responses for known and missing SKUs.",
-            45,
-        ),
-        70 => (
-            "Define a GraphQL product type and add a query to look up a product by SKU. Run the query requesting a subset of its fields.",
-            45,
-        ),
-        74 => (
-            "Create a Postman collection for inventory lookup. Add an assertion for a product response and a second assertion for a missing SKU.",
-            35,
-        ),
-        75 => (
-            "Read inventory counts from a CSV file and total them by product. Add a test for a row with a missing quantity.",
-            35,
-        ),
-        92 => (
-            "Create two small related tables and join them to find inventory totals. Verify that a product with no stock rows still appears.",
-            30,
-        ),
-        113 => (
-            "Build a Next.js route that renders a product by SKU. Verify that an unknown SKU shows the page's missing-product state.",
-            55,
-        ),
-        129 => (
-            "Build a responsive product grid with Tailwind utilities. Verify the number of columns at two breakpoints and the keyboard focus style.",
-            40,
-        ),
-        167 => (
-            "Represent seven days of stock changes in a NumPy array. Compute running totals and verify the result against a hand-calculated example.",
-            40,
-        ),
-        173 => (
-            "Load a CSV into pandas, clean missing quantities and group sales by product. Compare the three highest totals with a manual calculation.",
-            50,
-        ),
-        177 => (
-            "Write a repeatable build checklist for a small service. Include a health check and verify your recovery steps after a simulated failed deployment.",
-            30,
-        ),
-        221 => (
-            "Describe a stock lookup request and its expected response in JSON. Include an example with a missing product and check both examples against the contract.",
-            25,
-        ),
-        233 => (
-            "Create a branch and make two focused commits. Merge the branch and inspect the resulting history to verify the changes landed.",
-            30,
-        ),
-        256 => (
-            "Write a JSON example of an inventory response with nested products. Parse it, change a quantity and verify that the serialized result parses again.",
-            25,
-        ),
-        277 => (
-            "Import sample inventory rows into a SQLite database and write a query that reports products below a reorder threshold. Check the boundary case.",
-            45,
-        ),
-        315 => (
-            "Write a stockout metric, calculate it for two sample weeks and explain which products contributed most to the change.",
-            45,
-        ),
-        377 => (
-            "Design GET and POST endpoints for an inventory API. Write example responses for a created record, an invalid quantity and a missing product.",
-            45,
-        ),
-        386 => (
-            "Write a test checklist for a product search form. Include no matches, inconsistent casing and whitespace, then record expected and actual results.",
-            25,
-        ),
-        414 => (
-            "Automate repeatable tests for a product search, including a query with no matches. Confirm the suite detects an intentionally incorrect result.",
-            35,
-        ),
-        430 => (
-            "Build a FastAPI endpoint with typed stock input. Test that valid input creates a record and that malformed input returns a validation error.",
-            60,
-        ),
-        452 => (
-            "Write Jest tests for a stock adjustment function. Cover a valid change and a change that would reduce stock below zero.",
-            35,
-        ),
-        521 => (
-            "Write a Playwright test that filters a product list by typing into its labeled search field. Assert on the result count and the no-results message.",
-            50,
-        ),
-        1159 => (
-            "Create a Vite app with a product list and run its production build. Preview the build and verify that the product list renders.",
-            35,
-        ),
-        1183 => (
-            "Set up a GitHub Actions workflow to run a sample app's tests on push. Verify a passing run and a run with a deliberately failing test.",
-            45,
-        ),
-        _ => {
-            let exercise = format!(
-                "Use a documented {} example to build a small demo. Change one input, predict the result and record how the actual result compares.",
-                skill.name
-            );
-            return (exercise, if required == WORKING { 40 } else { 25 });
-        }
-    };
-    (exercise.into(), minutes)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn profile(goal_id: &str) -> Profile {
         Profile {
+            name: None,
             goal_id: goal_id.into(),
             experience_years: 20,
             skills: Vec::new(),
@@ -375,22 +288,72 @@ mod tests {
     #[test]
     fn expands_each_goal_in_stable_prerequisite_order() {
         let catalog = Catalog::load().unwrap();
-        for (goal_id, expected) in [
+        let expected_routes = [
             ("frontend-developer", vec![21, 22, 7, 26, 9, 386, 414, 521]),
             ("inventory-api", vec![221, 377, 75, 430, 92, 14, 13]),
             ("python-data-stack", vec![75, 92, 277, 167, 173, 315]),
-        ] {
+            ("react-typescript", vec![7, 26, 9, 1159, 452]),
+            ("node-express", vec![7, 33, 221, 377, 49, 256]),
+            ("nextjs", vec![7, 26, 9, 33, 113]),
+            ("vue", vec![7, 10, 22, 129, 1159]),
+            ("python-django", vec![75, 92, 277, 221, 377, 57]),
+            ("java-spring", vec![56, 221, 377, 80, 92, 14]),
+            ("php-laravel", vec![1, 92, 5, 4]),
+            ("go-service", vec![52, 221, 377, 7, 256, 13]),
+            ("csharp-dotnet", vec![104, 91, 221, 377, 156, 92, 68]),
+            ("flutter-dart", vec![388, 186, 42]),
+            ("kotlin-android", vec![388, 110, 124]),
+            ("platform-engineer", vec![204, 13, 1183, 177, 88, 152]),
+            ("rust-web-api", vec![RUST, 221, 377, AXUM, 92, 277]),
+            ("quality-engineer", vec![386, 74, 414, 521, 1183]),
+        ];
+        assert_eq!(catalog.goals.len(), expected_routes.len());
+        for (goal_id, expected) in expected_routes {
             let steps = catalog.plan(&profile(goal_id), &BTreeSet::new()).unwrap();
             assert_eq!(
                 steps.iter().map(|step| step.id).collect::<Vec<_>>(),
-                expected
+                expected,
+                "{goal_id}"
             );
             assert!(
                 steps
                     .iter()
-                    .all(|step| step.minutes > 0 && !step.exercise.is_empty())
+                    .all(|step| step.minutes > 0 && !step.exercise.starts_with("Use a documented")),
+                "{goal_id} must have customized exercises"
             );
         }
+    }
+
+    #[test]
+    fn serializes_goal_previews_and_normalizes_optional_names() {
+        let catalog = Catalog::load().unwrap();
+        let json = serde_json::to_value(&catalog).unwrap();
+        let goals = json["goals"].as_array().unwrap();
+        let categories: BTreeSet<_> = goals
+            .iter()
+            .map(|goal| goal["category"].as_str().unwrap())
+            .collect();
+        assert_eq!(categories, BTreeSet::from(["Project", "Role", "Stack"]));
+        assert!(goals.iter().all(|goal| {
+            !goal["description"].as_str().unwrap().is_empty()
+                && !goal["targets"].as_array().unwrap().is_empty()
+        }));
+
+        let mut legacy: Profile = serde_json::from_value(serde_json::json!({
+            "goal_id": "inventory-api", "experience_years": 5, "skills": [], "added": [], "excluded": []
+        }))
+        .unwrap();
+        assert!(legacy.name.is_none());
+        legacy.normalize_name().unwrap();
+        legacy.name = Some("  Zoë  ".into());
+        legacy.normalize_name().unwrap();
+        assert_eq!(legacy.name.as_deref(), Some("Zoë"));
+        legacy.name = Some("é".repeat(60));
+        legacy.normalize_name().unwrap();
+        legacy.name = Some("é".repeat(61));
+        assert!(legacy.normalize_name().is_err());
+        legacy.name = Some("  ".into());
+        assert!(legacy.normalize_name().is_err());
     }
 
     #[test]
@@ -407,6 +370,12 @@ mod tests {
         let steps = catalog.plan(&profile, &completed).unwrap();
         assert!(!steps.iter().any(|step| step.id == 7 || step.id == 9));
         assert!(steps.iter().any(|step| step.id == 26 && !step.done));
+        assert!(steps.iter().any(|step| {
+            step.id == 26
+                && step
+                    .reason
+                    .contains("You already meet the JavaScript prerequisite.")
+        }));
         assert!(steps.iter().any(|step| step.id == 10 && step.done));
         profile.excluded.clear();
         assert!(
