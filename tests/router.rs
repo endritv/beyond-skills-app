@@ -53,6 +53,244 @@ async fn create(app: &Router, profile: Value) -> (String, Value) {
 }
 
 #[tokio::test]
+async fn legacy_profiles_keep_their_completion_baseline_and_can_be_renamed() {
+    let directory = tempdir().unwrap();
+    let database = directory.path().join("switchyard.sqlite3");
+    let id = "a1234567-1234-4123-a123-123456789abc";
+    let path = format!("/api/profiles/{id}");
+    let legacy = rusqlite::Connection::open(&database).unwrap();
+    legacy
+        .execute_batch(
+            "CREATE TABLE profiles (id TEXT PRIMARY KEY NOT NULL, version INTEGER NOT NULL,
+         profile TEXT NOT NULL, completed TEXT NOT NULL);",
+        )
+        .unwrap();
+    legacy
+        .execute(
+            "INSERT INTO profiles VALUES (?1, 8, ?2, '[21]')",
+            rusqlite::params![id, profile().to_string()],
+        )
+        .unwrap();
+    drop(legacy);
+
+    let router = app(&database, coach("http://127.0.0.1:1")).unwrap();
+    let (status, roster) = request(&router, "GET", "/api/profiles", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        roster,
+        json!({"profiles": [
+            {"id": id, "name": "Developer a1234567", "goal_id": "frontend-developer"}
+        ]})
+    );
+    let (status, snapshot) = request(&router, "GET", &path, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(snapshot["version"], 8);
+    assert!(
+        snapshot["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|step| step["id"] == 21 && step["done"] == true)
+    );
+    let journal = format!("{path}/journal");
+    assert_eq!(
+        request(&router, "GET", &journal, None).await,
+        (
+            StatusCode::OK,
+            json!({
+                "completed_ids": [21], "activity": []
+            })
+        )
+    );
+
+    let mut renamed = profile();
+    renamed["name"] = json!("  Alex 🧩  ");
+    let (status, saved) = request(
+        &router,
+        "PUT",
+        &path,
+        Some(json!({
+            "version": 8, "profile": renamed
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(saved["profile"]["name"], "Alex 🧩");
+    let (status, saved) = request(
+        &router,
+        "PUT",
+        &path,
+        Some(json!({
+            "version": saved["version"], "profile": profile()
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(saved["profile"]["name"], "Alex 🧩");
+    drop(router);
+
+    let router = app(&database, coach("http://127.0.0.1:1")).unwrap();
+    let (_, roster) = request(&router, "GET", "/api/profiles", None).await;
+    assert_eq!(roster["profiles"][0]["name"], "Alex 🧩");
+    assert_eq!(
+        request(&router, "GET", &journal, None).await.1["activity"],
+        json!([])
+    );
+}
+
+#[tokio::test]
+async fn journal_records_committed_changes_once_and_keeps_the_latest_thirty() {
+    let router = app(":memory:", coach("http://127.0.0.1:1")).unwrap();
+    let mut original = profile();
+    original["name"] = json!("Alex");
+    original["skills"] = json!([{"id": 21, "level": 1}, {"id": 22, "level": 1}]);
+    let (path, initial) = create(&router, original.clone()).await;
+    let (other, _) = create(&router, profile()).await;
+    let progress = format!("{path}/progress");
+    let journal = format!("{path}/journal");
+    let (_, baseline) = request(&router, "GET", &journal, None).await;
+    assert_eq!(baseline["activity"].as_array().unwrap().len(), 2);
+    assert_eq!(baseline["activity"][0]["kind"], "level_changed");
+    assert!(baseline["activity"][0].get("from_level").is_none());
+
+    let mut version = initial["version"].clone();
+    for done in [true, true, false] {
+        let (status, saved) = request(
+            &router,
+            "PUT",
+            &progress,
+            Some(json!({
+                "version": version, "skill_id": 21, "done": done
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        version = saved["version"].clone();
+    }
+    let (_, practice) = request(&router, "GET", &journal, None).await;
+    assert_eq!(practice["completed_ids"], json!([]));
+    assert_eq!(practice["activity"].as_array().unwrap().len(), 4);
+    assert_eq!(practice["activity"][0]["kind"], "reopened");
+    assert_eq!(practice["activity"][1]["kind"], "completed");
+
+    let mut revised = original;
+    revised["goal_id"] = json!("inventory-api");
+    revised["skills"] = json!([{"id": 21, "level": 3}]);
+    let mut invalid = revised.clone();
+    invalid["name"] = json!("\u{2003}   ");
+    for (attempt, expected) in [
+        (
+            json!({"version": initial["version"], "profile": revised}),
+            StatusCode::CONFLICT,
+        ),
+        (
+            json!({"version": version, "profile": invalid}),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        assert_eq!(
+            request(&router, "PUT", &path, Some(attempt)).await.0,
+            expected
+        );
+    }
+    assert_eq!(request(&router, "GET", &journal, None).await.1, practice);
+
+    let (status, saved) = request(
+        &router,
+        "PUT",
+        &path,
+        Some(json!({
+            "version": version, "profile": revised
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, changed) = request(&router, "GET", &journal, None).await;
+    let entries = changed["activity"].as_array().unwrap();
+    assert_eq!(entries.len(), 7);
+    assert_eq!(entries[0]["kind"], "goal_changed");
+    assert_eq!(entries[0]["from_goal"], "frontend-developer");
+    assert_eq!(entries[0]["to_goal"], "inventory-api");
+    assert_eq!(entries[1]["skill_id"], 22);
+    assert_eq!(entries[1]["from_level"], 1);
+    assert!(entries[1].get("to_level").is_none());
+    assert_eq!(entries[2]["skill_id"], 21);
+    assert_eq!(entries[2]["to_level"], 3);
+    assert!(
+        entries
+            .iter()
+            .all(|entry| entry["at"].as_str().is_some_and(|at| at.ends_with('Z')))
+    );
+    assert_eq!(
+        request(&router, "GET", &format!("{other}/journal"), None)
+            .await
+            .1,
+        json!({
+            "completed_ids": [], "activity": []
+        })
+    );
+
+    let skill = saved["next_id"].clone();
+    let mut version = saved["version"].clone();
+    for index in 0..31 {
+        let (status, saved) = request(
+            &router,
+            "PUT",
+            &progress,
+            Some(json!({
+                "version": version, "skill_id": skill, "done": index % 2 == 0
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        version = saved["version"].clone();
+    }
+    let (_, recent) = request(&router, "GET", &journal, None).await;
+    assert_eq!(recent["completed_ids"], json!([skill]));
+    assert_eq!(recent["activity"].as_array().unwrap().len(), 30);
+    assert_eq!(recent["activity"][0]["kind"], "completed");
+    assert_eq!(recent["activity"][29]["kind"], "reopened");
+}
+
+#[tokio::test]
+async fn an_activity_insert_failure_rolls_back_the_profile_write() {
+    let directory = tempdir().unwrap();
+    let database = directory.path().join("switchyard.sqlite3");
+    let router = app(&database, coach("http://127.0.0.1:1")).unwrap();
+    let (path, current) = create(&router, profile()).await;
+    let failure = rusqlite::Connection::open(&database).unwrap();
+    failure
+        .execute_batch(
+            "CREATE TRIGGER fail_activity BEFORE INSERT ON profile_activity
+         BEGIN SELECT RAISE(ABORT, 'activity write failed'); END;",
+        )
+        .unwrap();
+
+    let (status, _) = request(
+        &router,
+        "PUT",
+        &format!("{path}/progress"),
+        Some(json!({
+            "version": current["version"], "skill_id": current["next_id"], "done": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(
+        request(&router, "GET", &path, None).await,
+        (StatusCode::OK, current)
+    );
+    assert_eq!(
+        request(&router, "GET", &format!("{path}/journal"), None)
+            .await
+            .1,
+        json!({
+            "completed_ids": [], "activity": []
+        })
+    );
+}
+
+#[tokio::test]
 async fn completion_survives_replanning_restart_and_competing_updates() {
     let directory = tempdir().unwrap();
     let database = directory.path().join("switchyard.sqlite3");
@@ -155,7 +393,11 @@ async fn validates_inputs_and_returns_json_errors() {
     let router = app(":memory:", coach("http://127.0.0.1:1")).unwrap();
     let (status, catalog) = request(&router, "GET", "/api/catalog", None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(catalog["goals"].as_array().unwrap().len(), 3);
+    let goals = catalog["goals"].as_array().unwrap();
+    assert!(goals.len() >= 12);
+    for category in ["Role", "Project", "Stack"] {
+        assert!(goals.iter().any(|goal| goal["category"] == category));
+    }
     assert!(
         catalog["skills"]
             .as_array()

@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::{
     coach::Coach,
     planner::{Catalog, Profile, Step},
-    store::{Record, Store},
+    store::{Journal, ProfileSummary, Record, Store},
 };
 
 const MAX_JSON_BYTES: usize = 32 * 1024;
@@ -43,8 +43,9 @@ pub fn app(database: impl AsRef<Path>, coach: Coach) -> Result<Router, String> {
 
     let api = Router::new()
         .route("/catalog", get(catalog))
-        .route("/profiles", post(create_profile))
+        .route("/profiles", get(list_profiles).post(create_profile))
         .route("/profiles/{id}", get(get_profile).put(update_profile))
+        .route("/profiles/{id}/journal", get(get_journal))
         .route("/profiles/{id}/progress", put(update_progress))
         .route("/profiles/{id}/coach", post(get_advice))
         .fallback(|| async { ApiError::not_found("API route not found.") })
@@ -124,13 +125,31 @@ async fn create_profile(
     State(state): State<AppState>,
     body: Result<Json<Profile>, JsonRejection>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let Json(profile) = body?;
+    let Json(mut profile) = body?;
+    profile.normalize_name().map_err(ApiError::bad_request)?;
     let steps = state
         .catalog
         .plan(&profile, &BTreeSet::new())
         .map_err(ApiError::bad_request)?;
     let record = state.store.create(profile).await?;
     Ok((StatusCode::CREATED, Json(Snapshot::new(&record, steps))))
+}
+
+#[derive(Serialize)]
+struct ProfileDirectory {
+    profiles: Vec<ProfileSummary>,
+}
+
+async fn list_profiles(State(state): State<AppState>) -> Result<Json<ProfileDirectory>, ApiError> {
+    let profiles = state.store.list().await?;
+    Ok(Json(ProfileDirectory { profiles }))
+}
+
+async fn get_journal(
+    State(state): State<AppState>,
+    path: Result<RoutePath<String>, PathRejection>,
+) -> Result<Json<Journal>, ApiError> {
+    Ok(Json(state.store.journal(profile_id(path)?).await?))
 }
 
 async fn get_profile(
@@ -158,10 +177,15 @@ async fn update_profile(
             profile_id(path)?,
             expected_version(update.version)?,
             move |record| {
+                let mut profile = update.profile;
+                if profile.name.is_none() {
+                    profile.name.clone_from(&record.profile.name);
+                }
+                profile.normalize_name().map_err(ApiError::bad_request)?;
                 let steps = catalog
-                    .plan(&update.profile, &record.completed)
+                    .plan(&profile, &record.completed)
                     .map_err(ApiError::bad_request)?;
-                record.profile = update.profile;
+                record.profile = profile;
                 Ok(Json(Snapshot::new(record, steps)))
             },
         )
