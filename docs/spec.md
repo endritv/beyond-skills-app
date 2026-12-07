@@ -68,6 +68,8 @@ A signed-out visitor can browse maps without an account, or sign in from the hea
 
 The landing page includes a local pixel-art illustration and self-hosted icons. Ambient movement respects reduced-motion settings and can be paused. At phone widths, the page fits without horizontal scrolling and the next exercise on a saved route stays within reach.
 
+With motion enabled, a visitor can see cinders rise above the engine and loose pixels drift in the black space around the directory. The background still moves after the hero scrolls away. Compare two frames one second apart in an exposed gutter. Pause freezes the field, and a reduced-motion preference shows a still scene from the first paint.
+
 ## Returning to practice
 
 The last deliberate navigation wins. A delayed saved-route read may change the screen or remembered route only while its account and navigation are current. On a phone, a saved route offers **Continue practice** in the first viewport. It opens and focuses the first unfinished exercise even if the learner inspected a later station. A finished route offers review.

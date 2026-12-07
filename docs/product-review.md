@@ -2,7 +2,20 @@
 
 Reviewed 7 December 2026 against commit `5a8ea52`. For the **9 December, 09:00 CET** deadline, fix route restoration first, make the next exercise easy to reach, then improve the coach on one demonstrable learning path. Proxify judges all five core capabilities, idiomatic Rust, and the agent’s behavior when a model call fails. Extra features break ties. [Challenge brief](challenge.md)
 
-## What a learner sees today
+## Follow-up review after the five changes
+
+On 7 December, four workers reviewed the interface, progress calculations, coaching and submission evidence. The manager ran the signed-in walkthrough in the Codex in-app browser against a disposable PostgreSQL account. From the public Inventory API map, the learner registered, chose the female Cartographer and built a seven-station route. A wrong API answer unlocked coached practice. Passing on the second attempt recorded the check and left the route at 0 of 7. Marking API done awarded 25 XP and made REST API the next station.
+
+| Priority | What we found | Proposed change and acceptance case |
+|---|---|---|
+| 1 | The missed check said “Review the resource and try another answer.” The grader gives every wrong choice the same response. | Give each reviewed distractor a short explanation. Choosing a request method should teach something different from choosing a content-type header. Keep the correct answer private until the learner passes. |
+| 2 | After the check showed Passed, the learner still had to find **Mark API done**. Source review also found that removing a skill from a route can hide its passed check and lower the displayed route XP. | Beside Passed, explain what remains to finish the exercise. Label XP as belonging to the current route and let the learner open their earlier checks from the journal. Test a pass, a completion and a replan on the same skill. |
+| 3 | The directory found four maps for “React” but none for “React developer,” even though Frontend Developer includes React. Opening its preview left the URL unchanged. | Match words across the map title and skills. Give previews a public URL that can be shared. Browser Back should restore the previous search and keyboard focus. |
+| 4 | The same-map comparison includes recorded skill levels and retained completions from a qualifying route's earlier destinations. | Explain which progress carries over, who opted in and how ties count beside the score. A learner who changes maps should be able to anticipate the result. |
+
+All five core capabilities appear in the 62-second demo. The map comparison and personal credential editor have automated coverage and could use a short appearance in the video if those extensions are submitted for the tiebreaker. [Requirements and evidence](proxify-checklist.md)
+
+## Original learner walkthrough
 
 The measurements below are the baseline from the review. The [returning-to-practice specification](spec.md#returning-to-practice) records the five changes implemented from it, including the starting-skills preview.
 

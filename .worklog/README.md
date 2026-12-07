@@ -168,3 +168,9 @@ Create an original wide 3:2 pixel-art videogame environment for the Switchyard l
 
 The [served WebP](../web/images/night-yard.webp) is 960 × 640. The [icon license](../web/icons-LICENSE.txt) identifies the separate set of interface symbols.
 </details>
+
+## D18. Make background motion visible at reading distance
+
+- **Choice** Give the drifting pixels and engine cinders a longer path and stagger their starting positions. Keep the existing pause switch and reduced-motion setting.
+- **Why** The landing page looked still even when the switch said “Pause scenery.” The browser test now compares two rendered frames in the black gutter and checks that a paused frame stays still.
+- **Commits** `git log --grep='Decision: D18'`

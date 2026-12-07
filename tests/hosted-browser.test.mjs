@@ -1714,6 +1714,26 @@ test("the signed-out landing page lets keyboard and phone learners reach the map
   const resume = button(footer, "Resume background motion");
   await resume.waitFor();
   assert.deepEqual(await desktop.evaluate(runningScenery), [false, false]);
+  // Isolate the exposed left gutter from the illustration, controls and text.
+  const gutter = { x: 0, y: 100, width: 52, height: 600 };
+  const gutterFrame = async (time) => {
+    const pixel = desktop.locator(".pixel-backdrop span").first();
+    const position = await pixel.evaluate((element, time) => {
+      for (const animation of element.parentElement.getAnimations({ subtree: true })) {
+        animation.currentTime = time;
+      }
+      return element.getBoundingClientRect().top;
+    }, time);
+    return { position, image: await desktop.screenshot({ clip: gutter }) };
+  };
+  const firstFrame = await gutterFrame(0);
+  const nextFrame = await gutterFrame(1000);
+  assert.ok(Math.abs(nextFrame.position - firstFrame.position) >= 6, "A background pixel should visibly travel in one second");
+  const trailTravel = await desktop.locator(".wind-trails").evaluate(element =>
+    new DOMMatrixReadOnly(getComputedStyle(element).transform).m41);
+  assert.ok(trailTravel >= 25, "Horizontal trails should travel at least 25px in one second");
+  assert.ok(!firstFrame.image.equals(nextFrame.image), "The exposed gutter should paint different pixels");
+  assert.ok(nextFrame.image.equals((await gutterFrame(1000)).image), "The paused gutter should stay still");
   await desktop.reload();
   await resume.waitFor();
   assert.deepEqual(await desktop.evaluate(runningScenery), [false, false]);

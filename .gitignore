@@ -3,6 +3,7 @@
 __pycache__/
 /test-results/
 /playwright-report/
+/.playwright-mcp/
 *.sqlite3
 *.sqlite3-*
 .env
