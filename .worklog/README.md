@@ -1,80 +1,45 @@
 # Work log
 
-Record the decisions that shaped your solution, and why you made them. Pick real choices you had to weigh, not every small step. Judges and reviewers read this alongside your code, demo and agent files.
-
-Keep it short: a few lines per field is enough. Don't put your name or other personal details in this file.
-
-## Linking decisions to your git history
-
-Every decision must be traceable in your commits. Follow these three rules:
-
-1. **Give each decision an ID**: `D1`, `D2`, `D3`, and so on, in the order you make them.
-2. **Log it when you make it.** Add the entry to this file in the same commit as the first code that carries the decision out, or in an earlier commit. Don't write the log at the end.
-3. **Tag every commit that carries the decision out** with a trailer on the last line of the commit message:
-
-   ```
-   Add retry wrapper for outbound HTTP calls
-
-   Decision: D4
-   ```
-
-   A commit that carries out more than one decision gets one trailer line per decision.
-
-Don't squash, rebase or force-push your history, because that removes the link between this log and your code.
-
-Check your links before you submit:
-
-```
-git log --grep="Decision: D4" --oneline
-git log --oneline -- .worklog/README.md
-```
-
-The first command should list the commits for that decision. The second should show this file growing over the five days, not appearing in one commit at the end.
-
-## About your build
-
-| | |
+| About this build | Choice |
 |---|---|
-| Stack you built in | |
-| Interface (API, CLI, UI, other) | |
-| Coding agent(s) and model(s) | |
-| LLM used in the agent feature | |
-| Extensions built, if any | |
+| Stack | Rust |
+| Interface | Browser and JSON API |
+| Coding agents | Codex with GPT-6.2 Astra managing four GPT-6.2 Sol workers on low reasoning |
+| LLM used in the agent feature | A local Ollama model, default qwen2.5:0.5b |
+| Extensions | See the demo notes for the recorded flow. |
 
-## Decisions
+## D1. Ship a local Rust application
 
-Copy the block below once per decision.
+- **When** Day 4, December 7
+- **Area** Architecture and workflow
+- **Context** One developer has two days to deliver a runnable demo in an assigned stack.
+- **Options considered** Separate frontend and API builds, or one executable serving both.
+- **Choice** Axum serves an embedded browser interface. A written HTTP contract lets four workers build against the same examples.
+- **Why** Reviewers can run one command. A small browser client can use standard controls and keep business rules in Rust.
+- **Agent's role** The developer chose Rust and the agent team size. The manager chose the module boundaries and owns integration.
+- **Commits** See `git log --oneline --grep='Decision: D1'`.
+- **Looking back** Revisit the frontend build if the app gains several editing screens.
 
-### D1. Title of the decision
+## D2. Keep plan and progress independent
 
-- **When:** day 1, 2, 3, 4 or 5
-- **Area:** for example architecture, data, testing, tooling, interface, agent setup
-- **Context:** what problem or question you faced
-- **Options considered:** the alternatives you weighed, at least two
-- **Choice:** what you went with
-- **Why:** the reasons, including trade-offs you accepted
-- **Agent's role:** what you asked your coding agent to do here, and where you steered, corrected or overruled it
-- **Commits:** short hashes of the commits tagged `Decision: D1`, filled in as you go
-- **Looking back:** would you decide the same way? What would you change with more time?
+- **When** Day 4
+- **Area** Domain and persistence
+- **Context** A learner may remove a skill and add it back after changing their goal.
+- **Options considered** Store a generated checklist per revision or compute the plan from the graph and retain completed skill IDs.
+- **Choice** Traverse the curated targets and graph ancestors in Rust. SQLite stores the profile and completions. A version check rejects stale edits.
+- **Why** The path has a reproducible order, and a returning skill recovers its progress. One local database is enough for the demo.
+- **Agent's role** The planner and service workers implement the shared contract. The manager checks it across requests and process restarts.
+- **Commits** See `git log --oneline --grep='Decision: D2'`.
+- **Looking back** Treating a taxonomy parent as a foundation is an editorial choice. New destinations need a curriculum review.
 
----
+## D3. Give the coach one exercise at a time
 
-### Example
-
-*Delete this example before you submit.*
-
-### D1. Use one shared formatter config instead of editor defaults
-
-- **When:** day 1
-- **Area:** tooling
-- **Context:** files written by the agent and by me were formatted differently, which made diffs noisy.
-- **Options considered:** rely on editor defaults; add a formatter with a config file in the repo.
-- **Choice:** a formatter with a config file, run before every commit.
-- **Why:** clean diffs make the agent's changes easier to review. Trade-off: one extra setup step.
-- **Agent's role:** I asked the agent to add the config and reformat the repo, then checked that only whitespace changed.
-- **Commits:** `a1b2c3d`, `e4f5a6b`
-- **Looking back:** same choice. I'd set it up before the first commit next time.
-
-## Anything else
-
-Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.
+- **When** Day 4
+- **Area** Agent feature
+- **Context** A model can adapt practice to a learner's experience, but the demo must survive an unavailable model.
+- **Options considered** Generate the full path in a model call, or ask for one exercise and an observable success check.
+- **Choice** The coach sends structured context to Ollama. The learner sees whether the result came from the model or the built-in exercise.
+- **Why** Local inference needs no API key and can run offline after setup. The model download adds a setup step.
+- **Agent's role** The coach worker owns model I/O. The manager verifies failure and success independently.
+- **Commits** See `git log --oneline --grep='Decision: D3'`.
+- **Looking back** A small local model keeps the demo portable. A larger model may produce better exercises.

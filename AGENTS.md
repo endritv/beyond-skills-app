@@ -1,0 +1,13 @@
+# Working on Switchyard
+
+Read `docs/spec.md` before changing behavior. Pick an acceptance criterion and describe the case that proves it. A change across the HTTP boundary starts with agreement on the request, response, and error in that spec.
+
+The manager owns integration, test results, publication and the decision log. Up to four workers may handle planning, persistence and HTTP, the browser interface, and coaching. Workers own separate files and surface contract changes to the manager. Use GPT‑6.2 Astra for the manager and GPT‑6.2 Sol with low reasoning for workers when available.
+
+Reproduce a failure before editing. Keep rules in the Rust planner, writes in the store, and model calls in the coach. Prefer an existing type or an ordinary function when it expresses the requirement. Check stale writes, retries and provider failures at their public entry points.
+
+Use Lean Context for repository reads and searches when available. Write for the person running the service. Apply Humanizer to the README, decision notes, interface copy and demo instructions. The frontend-design skill guides interface and accessibility review. These tools are optional for contributors running the app.
+
+Run formatting, Clippy, tests and the browser journey before publication. Stage explicit files. Record decisions in `.worklog/README.md` ahead of implementation or in the same commit, then tag related commits with a `Decision: Dn` trailer. Keep the original commits. Make changes to a protected branch through a pull request.
+
+Use the starter graph and synthetic examples. Review public session excerpts and exclude credentials, account identifiers, personal paths and unrelated work. Keep local databases and raw agent sessions outside version control.

@@ -1,0 +1,11 @@
+/target/
+/node_modules/
+/test-results/
+/playwright-report/
+*.sqlite3
+*.sqlite3-*
+.env
+.env.*
+.DS_Store
+*.jsonl
+!.worklog/sessions/*.jsonl
