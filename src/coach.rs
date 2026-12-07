@@ -1,0 +1,306 @@
+use crate::planner::{Catalog, Profile, Step};
+use reqwest::{Client, Url, redirect::Policy};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::{env, time::Duration};
+
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+const MAX_RESPONSE_BYTES: usize = 16 * 1024;
+
+#[derive(Clone)]
+pub struct Coach {
+    client: Option<Client>,
+    endpoint: Option<Url>,
+    model: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Advice {
+    pub source: &'static str,
+    pub exercise: String,
+    pub check: String,
+}
+
+#[derive(Deserialize)]
+struct ModelResponse {
+    response: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ModelAdvice {
+    exercise: String,
+    check: String,
+}
+
+impl Coach {
+    pub fn from_env() -> Self {
+        let host = env::var("OLLAMA_HOST").unwrap_or_else(|_| "http://localhost:11434".into());
+        let model = env::var("OLLAMA_MODEL").unwrap_or_else(|_| "qwen2.5:0.5b".into());
+        Self::new(&host, model, REQUEST_TIMEOUT)
+    }
+
+    pub fn new(host: &str, model: String, timeout: Duration) -> Self {
+        let host = host.trim();
+        let origin = if host.contains("://") {
+            host.to_owned()
+        } else {
+            format!("http://{host}")
+        };
+        let endpoint = Url::parse(&origin)
+            .ok()
+            .filter(|url| matches!(url.scheme(), "http" | "https"))
+            .and_then(|url| url.join("/api/generate").ok());
+        let client = Client::builder()
+            .no_proxy()
+            .redirect(Policy::none())
+            .timeout(timeout)
+            .build()
+            .ok();
+        Self {
+            client,
+            endpoint,
+            model,
+        }
+    }
+
+    pub async fn advise(&self, catalog: &Catalog, profile: &Profile, step: &Step) -> Advice {
+        self.model_advice(catalog, profile, step).await.unwrap_or_else(|| Advice {
+            source: "fallback",
+            exercise: step.exercise.clone(),
+            check: format!(
+                "Run or demonstrate your {} exercise from scratch. Save an output, test result, or short recording that shows it works, and explain one choice you made.",
+                step.name
+            ),
+        })
+    }
+
+    async fn model_advice(
+        &self,
+        catalog: &Catalog,
+        profile: &Profile,
+        step: &Step,
+    ) -> Option<Advice> {
+        let client = self.client.as_ref()?;
+        let endpoint = self.endpoint.clone()?;
+        let current_level = profile
+            .skills
+            .iter()
+            .find(|skill| skill.id == step.id)
+            .map(|skill| skill.level)
+            .unwrap_or(0);
+        let destination = catalog
+            .goals
+            .iter()
+            .find(|goal| goal.id == profile.goal_id)
+            .map_or(profile.goal_id.as_str(), |goal| goal.name);
+        let known_skills: Vec<_> = profile
+            .skills
+            .iter()
+            .filter(|known| known.id != step.id)
+            .filter_map(|known| {
+                let skill = catalog.skills.iter().find(|skill| skill.id == known.id)?;
+                Some(json!({"skill": skill.name, "level": known.level}))
+            })
+            .take(20)
+            .collect();
+        let context = json!({
+            "destination": destination,
+            "experience_years": profile.experience_years,
+            "current_skill_level": current_level,
+            "other_known_skills": known_skills,
+            "step": {
+                "skill": step.name,
+                "reason": step.reason,
+                "built_in_exercise": step.exercise,
+                "practice_minutes": step.minutes,
+            },
+        });
+        let prompt = format!(
+            "Adapt the built-in exercise for this learner. Keep it scoped to the current skill and fit it into the practice minutes. \
+             Skill levels are 0 unrecorded, 1 familiar, 2 working, and 3 confident. Use the current skill level to decide how much scaffolding to give. \
+             Use years of experience to calibrate the difficulty, and build on a known skill only if it relates to this step. Give one concrete task and one observable success check. \
+             Write a short plain-text sentence for each field.\nLearner and step context: {context}"
+        );
+        let mut response = client
+            .post(endpoint)
+            .json(&json!({
+                "model": self.model,
+                "prompt": prompt,
+                "stream": false,
+                "format": {
+                    "type": "object",
+                    "properties": {
+                        "exercise": { "type": "string", "minLength": 1, "maxLength": 600 },
+                        "check": { "type": "string", "minLength": 1, "maxLength": 600 },
+                    },
+                    "required": ["exercise", "check"],
+                    "additionalProperties": false,
+                },
+                "options": { "temperature": 0.2, "num_predict": 384 },
+            }))
+            .send()
+            .await
+            .ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await.ok()? {
+            if chunk.len() > MAX_RESPONSE_BYTES - body.len() {
+                return None;
+            }
+            body.extend_from_slice(&chunk);
+        }
+        let response: ModelResponse = serde_json::from_slice(&body).ok()?;
+        let advice: ModelAdvice = serde_json::from_str(&response.response).ok()?;
+        let exercise = advice.exercise.trim();
+        let check = advice.check.trim();
+        if [exercise, check].iter().any(|text| {
+            text.is_empty() || text.chars().count() > 600 || text.chars().any(char::is_control)
+        }) {
+            return None;
+        }
+        Some(Advice {
+            source: "model",
+            exercise: exercise.into(),
+            check: check.into(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{Json, Router, http::StatusCode, routing::post};
+    use serde_json::Value;
+    use tokio::{net::TcpListener, task::JoinHandle, time::sleep};
+
+    fn sample() -> (Catalog, Profile, Step) {
+        let catalog = Catalog::load().unwrap();
+        let profile = serde_json::from_value(json!({
+            "goal_id": "inventory-api",
+            "experience_years": 3,
+            "skills": [{"id": 14, "level": 1}, {"id": 92, "level": 3}],
+            "added": [],
+            "excluded": [],
+        }))
+        .unwrap();
+        let step = Step {
+            id: 14,
+            name: "PostgreSQL".into(),
+            reason: "Required by the destination".into(),
+            exercise: "Join two tables of sample data.".into(),
+            minutes: 25,
+            done: false,
+        };
+        (catalog, profile, step)
+    }
+
+    async fn test_coach(router: Router, timeout: Duration) -> (Coach, JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let coach = Coach::new(
+            &listener.local_addr().unwrap().to_string(),
+            "test-model".into(),
+            timeout,
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        (coach, server)
+    }
+
+    #[tokio::test]
+    async fn uses_model_advice_and_sends_context() {
+        let router = Router::new().route(
+            "/api/generate",
+            post(|Json(request): Json<Value>| async move {
+                assert_eq!(request["model"], "test-model");
+                assert_eq!(request["stream"], false);
+                assert_eq!(request["format"]["required"], json!(["exercise", "check"]));
+                let prompt = request["prompt"].as_str().unwrap();
+                let (_, context) = prompt.split_once("\nLearner and step context: ").unwrap();
+                let context: Value = serde_json::from_str(context).unwrap();
+                assert_eq!(context["experience_years"], 3);
+                assert_eq!(context["current_skill_level"], 1);
+                assert_eq!(context["step"]["practice_minutes"], 25);
+                assert_eq!(context["step"]["skill"], "PostgreSQL");
+                assert_eq!(context["destination"], "Inventory API");
+                assert_eq!(context["other_known_skills"], json!([{"level": 3, "skill": "SQL"}]));
+                Json(json!({
+                    "response": r#"{"exercise":"Join customers and orders.","check":"The result has a row per order."}"#
+                }))
+            }),
+        );
+        let (coach, server) = test_coach(router, Duration::from_secs(2)).await;
+        let (catalog, profile, step) = sample();
+        let advice = coach.advise(&catalog, &profile, &step).await;
+        assert_eq!(advice.source, "model");
+        assert_eq!(advice.exercise, "Join customers and orders.");
+        assert_eq!(advice.check, "The result has a row per order.");
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn uses_fallback_when_model_is_unavailable() {
+        let router = Router::new().route(
+            "/api/generate",
+            post(|| async { StatusCode::SERVICE_UNAVAILABLE }),
+        );
+        let (coach, server) = test_coach(router, Duration::from_secs(2)).await;
+        let (catalog, profile, step) = sample();
+        let advice = coach.advise(&catalog, &profile, &step).await;
+        assert_eq!(advice.source, "fallback");
+        assert_eq!(advice.exercise, step.exercise);
+        assert!(advice.check.contains("PostgreSQL"));
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn uses_fallback_when_connection_is_refused() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let host = listener.local_addr().unwrap().to_string();
+        drop(listener);
+
+        let coach = Coach::new(&host, "test-model".into(), Duration::from_secs(2));
+        let (catalog, profile, step) = sample();
+        assert_eq!(
+            coach.advise(&catalog, &profile, &step).await.source,
+            "fallback"
+        );
+    }
+
+    #[tokio::test]
+    async fn uses_fallback_for_invalid_model_output() {
+        let router = Router::new().route(
+            "/api/generate",
+            post(|| async { Json(json!({"response": r#"{"exercise":" ","check":"Run it."}"#})) }),
+        );
+        let (coach, server) = test_coach(router, Duration::from_secs(2)).await;
+        let (catalog, profile, step) = sample();
+        assert_eq!(
+            coach.advise(&catalog, &profile, &step).await.source,
+            "fallback"
+        );
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn uses_fallback_on_timeout() {
+        let router = Router::new().route(
+            "/api/generate",
+            post(|| async {
+                sleep(Duration::from_secs(2)).await;
+                Json(json!({
+                    "response": r#"{"exercise":"Join two tables.","check":"Inspect the matched rows."}"#
+                }))
+            }),
+        );
+        let (coach, server) = test_coach(router, Duration::from_millis(100)).await;
+        let (catalog, profile, step) = sample();
+        assert_eq!(
+            coach.advise(&catalog, &profile, &step).await.source,
+            "fallback"
+        );
+        server.abort();
+    }
+}
