@@ -102,6 +102,15 @@ fn with_assets(api: Router) -> Router {
             }),
         )
         .route(
+            "/starting-skills.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../web/starting-skills.js"),
+                )
+            }),
+        )
+        .route(
             "/character.js",
             get(|| async {
                 (

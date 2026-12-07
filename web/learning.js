@@ -32,7 +32,7 @@ async function fetchLearning(url, options = {}) {
   return response.json();
 }
 
-function knowledgeForm(question, evidence, endpoint, fetchJson) {
+function knowledgeForm(question, evidence, endpoint, fetchJson, onEvidence) {
   const form = element("form");
   const answers = element("fieldset");
   answers.append(element("legend", question.prompt));
@@ -64,6 +64,7 @@ function knowledgeForm(question, evidence, endpoint, fetchJson) {
       const prefix = result.correct ? "Correct." : "Try again.";
       feedback.textContent = prefix + " " + result.feedback;
       evidence.textContent = evidenceText(result.evidence);
+      onEvidence(result.evidence);
     } catch (error) {
       feedback.textContent = error.message;
     } finally {
@@ -72,6 +73,65 @@ function knowledgeForm(question, evidence, endpoint, fetchJson) {
     }
   });
   return form;
+}
+
+function missedCheckPractice(resource, requestPractice, isCurrent) {
+  const panel = element("div");
+  panel.hidden = true;
+  const button = element("button", "Get practice for this check");
+  button.type = "button";
+  const feedback = status("");
+  const result = element("div");
+  panel.append(button, feedback, result);
+  let requestId = 0;
+
+  function syncEvidence(evidence) {
+    panel.hidden = !evidence?.attempts || evidence.passed;
+    if (panel.hidden) {
+      requestId++;
+      button.disabled = false;
+      feedback.textContent = "";
+      result.replaceChildren();
+    }
+  }
+
+  button.addEventListener("click", async () => {
+    if (panel.hidden || button.disabled || !isCurrent()) return;
+    const id = ++requestId;
+    const hadFocus = document.activeElement === button;
+    const active = () => id === requestId && !panel.hidden && isCurrent();
+    button.disabled = true;
+    feedback.textContent = "Getting practice for this check…";
+    result.replaceChildren();
+    try {
+      const advice = await requestPractice();
+      if (!active()) return;
+      const heading = element("h4", advice.source === "model" ? "Coached practice" : "Built-in practice");
+      heading.tabIndex = -1;
+      result.append(heading);
+      if (advice.source === "fallback") {
+        result.append(element("p", "The local coach didn’t return an exercise. Use this practice instead."));
+      }
+      const review = element("p");
+      review.append(externalLink("Review " + resource.title, resource.url));
+      result.append(
+        element("p", advice.exercise),
+        element("h5", "How to check your work"),
+        element("p", advice.check),
+        review,
+      );
+      feedback.textContent = "Practice ready.";
+      if (hadFocus && document.activeElement === document.body) heading.focus();
+    } catch (error) {
+      if (active()) feedback.textContent = "Could not get practice. " + error.message;
+    } finally {
+      if (active()) {
+        button.disabled = false;
+        if (hadFocus && !result.childElementCount && document.activeElement === document.body) button.focus();
+      }
+    }
+  });
+  return { panel, syncEvidence };
 }
 
 function evidenceText(evidence) {
@@ -100,7 +160,10 @@ function proficiencyMeter(selfRatedLevel) {
 export async function renderSkillLearning(
   container,
   skillId,
-  { authenticated = false, fetchJson = fetchLearning, practiceDone = false, selfRatedLevel = null } = {},
+  {
+    authenticated = false, fetchJson = fetchLearning, practiceDone = false, selfRatedLevel = null,
+    requestPractice, isCurrent = () => container.isConnected,
+  } = {},
 ) {
   container.classList.add("learning-panel");
   const heading = element("h3", "Practice and knowledge");
@@ -132,7 +195,13 @@ export async function renderSkillLearning(
     if (question) {
       const evidence = element("li", evidenceText(authenticated ? result.evidence : null));
       summary.append(evidence);
-      if (authenticated) section.append(knowledgeForm(question, evidence, endpoint + "/attempt", fetchJson));
+      if (authenticated) {
+        const practice = requestPractice ? missedCheckPractice(resource, requestPractice, isCurrent) : null;
+        const update = (evidence) => practice?.syncEvidence(evidence);
+        section.append(knowledgeForm(question, evidence, endpoint + "/attempt", fetchJson, update));
+        if (practice) section.append(practice.panel);
+        update(result.evidence);
+      }
     }
     content.replaceWith(section);
   } catch (error) {

@@ -15,11 +15,13 @@ let skillsById;
 let hosted = false;
 let user;
 let accountUI;
+let startingSkills;
 let characterUI;
 let accountGeneration = 0;
 let learning;
 let credentialContext;
 let profileId = readProfileID();
+let routeIntent = 0;
 let snapshot;
 let selectedId;
 let draft;
@@ -233,10 +235,24 @@ async function setupHosted(currentUser) {
   hosted = true;
   user = currentUser;
   document.body.classList.add("hosted");
-  const [{ createAccountUI }, { createCharacterUI }] = await Promise.all([
+  const [{ createAccountUI }, { createCharacterUI }, { createStartingSkills }] = await Promise.all([
     import("/account.js"),
     import("/character.js"),
+    import("/starting-skills.js"),
   ]);
+  startingSkills = createStartingSkills({
+    ui, el, levels, skillNames, request, announce,
+    currentDraft: () => user && editing && !snapshot && !ui.workspace.hidden ? draft : null,
+    savedRoutes: () => rosterEntries().map((route) => ({
+      id: route.id, title: route.label + " · " + accountUI.goal(route.goal_id).name,
+    })),
+    apply: (skills) => {
+      const existing = new Set(draft.skills.map((skill) => skill.id));
+      draft.skills.push(...skills.filter((skill) => !existing.has(skill.id)));
+      renderSelections();
+      renderSearch();
+    },
+  });
   accountUI = createAccountUI({
     ui, catalog, skillNames, request, saveMap: chooseHostedMap,
     signedIn: acceptAccount, openRoute: switchDeveloper, renderCredentials: paintCredentials,
@@ -267,25 +283,36 @@ async function setupHosted(currentUser) {
 }
 
 function requireCharacterContinuation(goalId) {
+  const intent = ++routeIntent;
   if (goalId) savePendingOnboardingGoal(goalId);
   characterUI.requireCharacter(() => {
+    if (intent !== routeIntent) return;
     if (goalId) chooseHostedMap(goalId);
-    else restoreHostedRoute();
+    else restoreHostedRoute(intent);
   }, accountUI.goal(goalId)?.name);
 }
 
-async function restoreHostedRoute() {
-  if (profileId) {
+async function restoreHostedRoute(intent, id = profileId, focus = false) {
+  if (id) {
     try {
-      const loaded = await request(profilePath());
+      const loaded = await request(profilePath(id));
+      if (intent !== routeIntent) return;
       snapshot = loaded;
       showRoute();
       renderWorkspace();
       refreshJournal();
+      if (focus) ui["route-title"].focus();
     } catch (error) {
-      if (!error.sessionExpired) {
-        saveProfileID(null);
-        if (error.status !== 404) notice("Could not reopen your last saved route. Choose a map below.");
+      if (intent === routeIntent && !error.sessionExpired) {
+        if (error.status === 404) {
+          if (readProfileID() === id) saveProfileID(null);
+          else profileId = null;
+        } else {
+          notice("Could not reopen your last saved route.", "Try again", () => {
+            notice();
+            restoreHostedRoute(++routeIntent, id, true);
+          });
+        }
       }
     }
   }
@@ -314,12 +341,15 @@ function savePendingOnboardingGoal(goalId) {
 }
 
 function showDirectory(focus = true) {
+  routeIntent++;
   ui["map-directory"].hidden = false;
   ui.workspace.hidden = true;
   ui["developer-rank"].hidden = true;
   ui["route-credentials"].hidden = true;
   renderDeveloperState();
   renderOwnedMaps();
+  renderMobilePractice();
+  notice();
   if (focus) ui["map-directory-title"].focus();
 }
 
@@ -351,6 +381,7 @@ function chooseHostedMap(goalId) {
 }
 
 function clearHostedAccount(account = null, keepStoredProfile = false) {
+  routeIntent++;
   accountGeneration++;
   user = account;
   snapshot = undefined;
@@ -415,6 +446,7 @@ function acceptAccount(account, goalId) {
 
 async function signOut() {
   if (busy) return;
+  routeIntent++;
   setBusy(true);
   notice();
   try {
@@ -447,15 +479,22 @@ async function paintCredentials(container, goalId, authenticated) {
 }
 
 async function paintStation(container, step) {
+  const generation = accountGeneration;
+  const id = snapshot?.id;
+  const isCurrent = () => generation === accountGeneration && snapshot?.id === id &&
+    selectedId === step.id && !ui.workspace.hidden && container.isConnected;
   const module = await learning;
-  if (!module || !container.isConnected || !snapshot) return;
+  if (!module || !snapshot || !isCurrent()) return;
   const selfRatedLevel = snapshot.profile.skills.find(({ id }) => id === step.id)?.level ?? null;
   module.renderSkillLearning(container, step.id, {
     authenticated: Boolean(user), fetchJson: learningRequest, selfRatedLevel, practiceDone: step.done,
+    isCurrent,
+    requestPractice: () => request(profilePath(id) + "/coach?skill_id=" + encodeURIComponent(step.id), "POST"),
   });
 }
 
 function openEditor() {
+  routeIntent++;
   draft = snapshot ? structuredClone(snapshot.profile) : freshProfile();
   ui["developer-name"].value = snapshot ? developerName(snapshot) : user?.name || "";
   ui["developer-name"].setCustomValidity("");
@@ -505,6 +544,7 @@ function renderGoalOptions() {
 }
 
 function renderGoalPreview(animate = false) {
+  startingSkills?.refresh();
   const preview = ui["goal-preview"];
   const goal = catalog.goals.find(({ id }) => id === ui.goal.value);
   preview.replaceChildren();
@@ -551,8 +591,11 @@ function renderRoster() {
     const label = developer.label;
     const descriptionID = "developer-goal-" + index;
     const button = action(label, () => {
-      if (current) {
+      if (current && !ui.workspace.hidden) {
+        routeIntent++;
+        notice();
         ui["developer-picker"].close();
+        ui["route-title"].focus();
       } else {
         switchDeveloper(developer.id);
       }
@@ -595,6 +638,7 @@ function rosterEntries() {
 }
 
 function renderOwnedMaps() {
+  startingSkills?.refresh();
   accountUI?.renderOwned(user, rosterEntries(), rosterLoad);
 }
 
@@ -636,16 +680,21 @@ function resetDeveloperView() {
 
 async function switchDeveloper(id) {
   if (busy) return;
+  const intent = ++routeIntent;
   if (hosted && !characterUI.available()) {
     ui["developer-picker"].close();
-    characterUI.requireCharacter(() => switchDeveloper(id));
+    characterUI.requireCharacter(() => {
+      if (intent === routeIntent) switchDeveloper(id);
+    });
     return;
   }
-  setBusy(true);
+  if (!hosted) setBusy(true);
   ui["developer-picker"].close();
   notice();
+  announce("Loading route.");
   try {
     const loaded = await request(profilePath(id));
+    if (intent !== routeIntent) return;
     resetDeveloperView();
     snapshot = loaded;
     saveProfileID(loaded.id);
@@ -655,10 +704,15 @@ async function switchDeveloper(id) {
     announce("Loaded " + (developerName(loaded) || "saved developer") + ".");
     ui["route-title"].focus();
   } catch (error) {
-    if (!error.sessionExpired) notice("Could not load the selected route. " + error.message, "Try again", () => switchDeveloper(id));
+    if (intent === routeIntent && !error.sessionExpired) {
+      notice("Could not load the selected route. " + error.message, "Try again", () => switchDeveloper(id));
+      if (hosted) ui.recover.focus();
+    }
   } finally {
-    setBusy(false);
-    if (!ui.notice.hidden) ui.recover.focus();
+    if (!hosted) {
+      setBusy(false);
+      if (intent === routeIntent && !ui.notice.hidden) ui.recover.focus();
+    }
   }
 }
 
@@ -677,14 +731,37 @@ function startDeveloper() {
 }
 
 function renderEditorState() {
+  startingSkills?.refresh();
   ui["profile-form"].hidden = !editing;
   ui["profile-summary"].hidden = editing || !snapshot;
   ui["toggle-editor"].hidden = !snapshot;
   ui["toggle-editor"].textContent = editing ? "Cancel edits" : "Edit starting point";
   ui["toggle-editor"].setAttribute("aria-expanded", String(editing));
+  renderMobilePractice();
+}
+
+function practiceEntryStep() {
+  if (!snapshot || editing || ui.workspace.hidden) return;
+  const id = snapshot.next_id ?? selectedId;
+  return snapshot.steps.find((step) => step.id === id) || snapshot.steps[0];
+}
+
+function renderMobilePractice() {
+  const step = practiceEntryStep();
+  const destination = step ? ui["route-summary"].textContent : "";
+  const title = step ? snapshot.profile.name || destination : "";
+  ui["mobile-practice"].hidden = !step;
+  ui["continue-practice"].hidden = !step;
+  ui["mobile-practice-title"].textContent = title;
+  ui["mobile-practice-destination"].hidden = destination === title;
+  ui["mobile-practice-destination"].textContent = destination === title ? "" : destination;
+  ui["mobile-practice-station"].textContent = step?.name || "";
+  ui["mobile-practice-minutes"].textContent = step ? minutesLabel(step.minutes) : "";
+  ui["continue-practice"].textContent = snapshot?.next_id == null ? "Review practice" : "Continue practice";
 }
 
 function renderSelections() {
+  startingSkills?.refresh();
   const selected = ui["skill-selections"];
   selected.replaceChildren();
   const groups = [
@@ -758,13 +835,13 @@ function renderSearch() {
     const added = draft.added.includes(skill.id);
     const excluded = draft.excluded.includes(skill.id);
     const options = [
-      [known ? "Known" : "I know this", "skills", known, "Record " + skill.name + " as known"],
-      [added ? "Added" : "Add to route", "added", added, "Add " + skill.name + " to route"],
-      [excluded ? "Excluded" : "Exclude", "excluded", excluded, "Exclude " + skill.name],
+      [known ? "Known" : "I know this", "skills", known],
+      [added ? "Added" : "Add to route", "added", added],
+      [excluded ? "Excluded" : "Exclude", "excluded", excluded],
     ];
     const buttons = el("div", { class: "result-actions" });
-    for (const [label, field, selected, accessibleName] of options) {
-      const button = action(label, () => chooseSkill(field, skill), "small", { "aria-label": accessibleName });
+    for (const [label, field, selected] of options) {
+      const button = action(label, () => chooseSkill(field, skill), "small", { "aria-label": label + " · " + skill.name });
       button.disabled = selected;
       buttons.append(button);
     }
@@ -912,7 +989,9 @@ function selectQuest(id, focus) {
   node.tabIndex = 0;
   node.setAttribute("aria-pressed", "true");
   renderQuest(true);
+  renderMobilePractice();
   if (focus === "detail") document.getElementById("quest-title").focus();
+  if (focus === "practice") document.getElementById("quest-practice-title").focus();
   if (focus === "node") node.focus();
 }
 
@@ -943,7 +1022,7 @@ function renderQuest(animate = false) {
     }
   }
   content.append(
-    el("h3", {}, "Practice"),
+    el("h3", { id: "quest-practice-title", tabindex: "-1" }, "Practice"),
     el("p", { class: "quest-exercise" }, step.exercise),
     el("div", { class: "quest-actions" },
       action(step.done ? "Undo completion" : "Mark " + step.name + " done", () => updateProgress(step), step.done ? "quiet" : "main", {
@@ -1425,6 +1504,7 @@ function showChanges(previous, current) {
 
 async function mutation(work, onSuccess, button) {
   if (busy || conflict) return;
+  routeIntent++;
   setBusy(true);
   notice();
   try {
@@ -1454,9 +1534,12 @@ async function mutation(work, onSuccess, button) {
 
 async function loadLatest() {
   if (busy) return;
+  const intent = ++routeIntent;
   setBusy(true);
   try {
-    snapshot = await request(profilePath());
+    const loaded = await request(profilePath());
+    if (intent !== routeIntent) return;
+    snapshot = loaded;
     coach = null;
     editing = false;
     conflict = false;
@@ -1469,7 +1552,7 @@ async function loadLatest() {
     announce("Latest route loaded.");
     ui["route-title"].focus();
   } catch (error) {
-    if (!error.sessionExpired) notice("Could not load the latest route. " + error.message, "Try again", loadLatest);
+    if (intent === routeIntent && !error.sessionExpired) notice("Could not load the latest route. " + error.message, "Try again", loadLatest);
   } finally {
     setBusy(false);
   }
@@ -1524,6 +1607,7 @@ function updateProgress(step) {
 
 async function askCoach(step) {
   if (busy || conflict) return;
+  routeIntent++;
   notice();
   const button = document.getElementById("ask-coach");
   setBusy(true);
@@ -1578,6 +1662,10 @@ ui["open-map-directory"].addEventListener("click", () => {
   accountUI.refreshCounts();
 });
 ui["sign-out"].addEventListener("click", signOut);
+ui["continue-practice"].addEventListener("click", () => {
+  const step = practiceEntryStep();
+  if (step) selectQuest(step.id, "practice");
+});
 ui["toggle-editor"].addEventListener("click", () => {
   if (editing) {
     editing = false;

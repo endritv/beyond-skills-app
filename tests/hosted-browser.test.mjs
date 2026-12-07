@@ -271,7 +271,7 @@ test("phone visitors explore maps, register, save, and return to their own route
   await button(other, "Edit starting point").tap();
   await other.getByLabel("Destination").selectOption("frontend-developer");
   await other.getByLabel("Search skills").fill("HTML");
-  await button(other, "Record HTML as known").tap();
+  await button(other, "I know this · HTML").tap();
   await other.getByLabel("HTML level").selectOption("1");
   const [replan] = await Promise.all([
     other.waitForResponse((response) => response.request().method() === "PUT" && /\/api\/profiles\/[^/]+$/.test(response.url()), { timeout: 8_000 }),
@@ -631,7 +631,7 @@ test("character onboarding keeps a pending map, loads every portrait and follows
   await accountRank.getByText("Account rank: Common", { exact: true }).waitFor();
   assert.equal(await page.getByLabel("Destination").inputValue(), "inventory-api");
   await page.getByLabel("Search skills").fill("SQL");
-  await button(page, "Record SQL as known").tap();
+  await button(page, "I know this · SQL").tap();
   await page.getByLabel("SQL level", { exact: true }).selectOption("2");
   await button(page, "Build route").tap();
   await button(page, "Mark API done").tap();
@@ -1014,6 +1014,92 @@ test("the required character picker preserves the first preview and pending map 
   assert.equal((await (await page.request.get(origin + "/api/character")).json()).selected_id, "mechanist-female");
 });
 
+test("reuse starting skills previews the destination, preserves draft edits and copies only confirmed ratings", {
+  skip: !databaseUrl && !baseUrl, timeout: 60_000,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8_000);
+  const api = page.request;
+  await seedCharacterAccount(api, origin, "Returning learner", "archivist-female");
+  const headers = { Origin: origin, "X-Switchyard-Request": "1" };
+  const profiles = origin + "/api/profiles";
+  const catalog = await (await api.get(origin + "/api/catalog")).json();
+  const skill = (name) => catalog.skills.find((item) => item.name === name).id;
+  await page.goto(origin);
+  await startMap(page);
+  assert.equal(await page.locator("#skill-import").isVisible(), false);
+  await button(page, "Back to maps").tap();
+  const sourceRatings = [["SQL", 1], ["PostgreSQL", 1], ["Docker", 3], ["JavaScript", 2]]
+    .map(([name, level]) => ({ id: skill(name), level }));
+  const created = await api.post(profiles, { headers, data: { name: "Interface lessons",
+    goal_id: "frontend-developer", experience_years: 9, skills: sourceRatings, added: [88], excluded: [22] } });
+  assert.equal(created.status(), 201);
+  const source = await created.json();
+  assert.ok((await api.put(profiles + "/" + source.id + "/progress", { headers,
+    data: { version: source.version, skill_id: source.next_id, done: true } })).ok());
+  const sourceUrl = profiles + "/" + source.id;
+  const sourceBefore = await (await api.get(sourceUrl)).json();
+  const previewUrl = sourceUrl + "/starting-skills";
+  const destination = { goal_id: "inventory-api", added: [], excluded: [] };
+  const second = await request.newContext();
+  t.after(() => second.dispose());
+  assert.equal((await second.post(previewUrl, { headers, data: destination })).status(), 401);
+  await seedCharacterAccount(second, origin, "Another learner", "mechanist-male");
+  assert.equal((await second.post(previewUrl, { headers, data: destination })).status(), 404);
+  assert.equal((await api.post(previewUrl, { headers, data: { ...destination, goal_id: "unknown" } })).status(), 400);
+  await page.reload();
+  await startMap(page);
+  const panel = page.locator("#skill-import");
+  const sourceSelect = page.getByLabel("Copy skills from");
+  await panel.locator("summary").click();
+  await sourceSelect.selectOption(source.id);
+  await panel.getByRole("checkbox", { name: /SQL · Familiar Meets/ }).first().waitFor();
+  await button(page, "Back to maps").tap();
+  assert.equal((await (await api.get(profiles)).json()).profiles.length, 1);
+  await startMap(page);
+  await page.getByLabel("Route name", { exact: true }).fill("Warehouse practice");
+  await page.getByLabel("Search skills").fill("Docker");
+  await page.getByRole("button", { name: "I know this · Docker", exact: true }).tap();
+  await page.getByLabel("Docker level").selectOption("1");
+  await panel.locator("summary").click();
+  await page.route("**/starting-skills", (route) => route.fulfill({
+    status: 503, contentType: "application/json", body: JSON.stringify({ error: "Unavailable" }),
+  }), { times: 1 });
+  await sourceSelect.selectOption(source.id);
+  await button(panel, "Retry skill preview").click();
+  await panel.getByRole("checkbox", { name: /^SQL · Familiar Meets/ }).waitFor();
+  assert.equal(await panel.getByRole("checkbox", { name: /Docker · Confident Already/ }).isDisabled(), true);
+  await panel.getByRole("checkbox", { name: /PostgreSQL · Familiar More practice/ }).waitFor();
+  await panel.getByRole("checkbox", { name: /JavaScript · Working Outside/ }).uncheck();
+  await page.getByLabel("Destination").selectOption("react-typescript");
+  await panel.getByRole("checkbox", { name: /JavaScript · Working Meets/ }).waitFor();
+  await page.getByLabel("Destination").selectOption("inventory-api");
+  const optionalSkill = panel.getByRole("checkbox", { name: /JavaScript · Working Outside/ });
+  await optionalSkill.waitFor();
+  assert.equal(await optionalSkill.isChecked(), false);
+  await checkAccessibility(page);
+  await button(panel, "Use selected skills").tap();
+  assert.equal(await page.getByLabel("Docker level").inputValue(), "1");
+  assert.equal(await page.getByLabel("SQL level", { exact: true }).inputValue(), "1");
+  assert.equal(await page.getByLabel("Years of experience").inputValue(), "0");
+  assert.equal((await (await api.get(profiles)).json()).profiles.length, 1);
+  const persisted = page.waitForResponse((r) => r.url() === profiles && r.request().method() === "POST");
+  await button(page, "Build route").tap();
+  const saved = await (await persisted).json();
+  assert.deepEqual(saved.profile, { name: "Warehouse practice", ...destination, experience_years: 0,
+    skills: [{ id: skill("Docker"), level: 1 }, ...sourceRatings.slice(0, 2)] });
+  assert.ok(saved.steps.every((step) => !step.done));
+  assert.ok(!saved.steps.some(({ id }) => id === skill("SQL")));
+  assert.ok(saved.steps.some(({ id }) => id === skill("PostgreSQL")));
+  assert.deepEqual(await (await api.get(sourceUrl)).json(), sourceBefore);
+  await page.reload();
+  await page.locator("#profile-summary").getByText(/SQL \(familiar\)/).waitFor();
+});
+
 async function seedCharacterAccount(api, origin, label, character) {
   const run = randomUUID();
   const account = { name: label, email: "character-" + run + "@example.test", password: run };
@@ -1147,4 +1233,333 @@ test("another tab refreshes a saved character without replacing its route or opt
   await button(second, "Change character").tap();
   assert.equal(await picker.locator('input[value="archivist-female"]').isChecked(), true);
   assert.equal(await picker.locator('input[value="signal-keeper-female"]').isChecked(), false);
+});
+
+async function saveHostedFixture(api, origin, profile) {
+  const response = await api.post(origin + "/api/profiles", {
+    headers: { Origin: origin, "X-Switchyard-Request": "1" },
+    data: { experience_years: 0, skills: [], added: [], excluded: [], ...profile },
+  });
+  assert.ok(response.ok(), await response.text());
+  return response.json();
+}
+
+async function rememberHostedRoute(page, id) {
+  await page.addInitScript((remembered) => {
+    if (sessionStorage.getItem("test.remembered-route")) return;
+    localStorage.setItem("switchyard.profile", remembered);
+    sessionStorage.setItem("test.remembered-route", "1");
+  }, id);
+}
+
+async function holdHostedRouteRead(page, origin, id) {
+  const path = origin + "/api/profiles/" + id;
+  const captured = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  await page.route(path, async (route) => {
+    const response = await route.fetch();
+    captured.resolve(response.status());
+    await release.promise;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  return {
+    status: captured.promise,
+    release: release.resolve,
+    async finish() {
+      const late = page.waitForResponse(response => response.url() === path);
+      release.resolve();
+      await (await late).finished();
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    },
+  };
+}
+
+async function openWithHeldRestore(context, origin, id) {
+  const page = await context.newPage();
+  page.setDefaultTimeout(8_000);
+  await rememberHostedRoute(page, id);
+  const held = await holdHostedRouteRead(page, origin, id);
+  await page.goto(origin);
+  return { page, ...held };
+}
+
+test("the latest saved route choice wins over a delayed restore or earlier route choice", {
+  timeout: 45_000,
+  skip: !databaseUrl && !baseUrl ? "set TEST_DATABASE_URL or SWITCHYARD_TEST_URL for the account edition" : false,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ hasTouch: true, reducedMotion: "reduce" });
+  await seedCharacterAccount(context.request, origin, "Saved route choices", "mechanist-male");
+  const first = await saveHostedFixture(context.request, origin, { name: "Inventory workspace", goal_id: "inventory-api" });
+  const second = await saveHostedFixture(context.request, origin, { name: "Analysis workspace", goal_id: "python-data-stack" });
+  const third = await saveHostedFixture(context.request, origin, { name: "Frontend workspace", goal_id: "frontend-developer" });
+  const restore = await openWithHeldRestore(context, origin, first.id);
+  const { page } = restore;
+  const choose = async (name) => {
+    await button(page, "Saved routes").tap();
+    const picker = page.getByRole("dialog", { name: "Saved routes", exact: true });
+    await button(picker, "Switch to " + name).tap();
+  };
+  const expectRoute = async (name, id) => {
+    await page.locator("#route-summary").getByText(name, { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem("switchyard.profile")), id);
+  };
+  const routeTitle = page.locator("#route-title");
+  try {
+    assert.equal(await restore.status, 200);
+    await choose("Analysis workspace");
+    await expectRoute("Python Data Stack", second.id);
+    assert.ok(await routeTitle.evaluate(element => document.activeElement === element));
+    await restore.finish();
+    await expectRoute("Python Data Stack", second.id);
+    assert.ok(await routeTitle.evaluate(element => document.activeElement === element));
+  } finally {
+    restore.release();
+  }
+
+  const earlier = await holdHostedRouteRead(page, origin, first.id);
+  try {
+    await choose("Inventory workspace");
+    assert.equal(await earlier.status, 200);
+    await choose("Frontend workspace");
+    await expectRoute("Frontend Developer", third.id);
+    await earlier.finish();
+    await expectRoute("Frontend Developer", third.id);
+  } finally {
+    earlier.release();
+  }
+
+  const displaced = await holdHostedRouteRead(page, origin, first.id);
+  try {
+    await choose("Inventory workspace");
+    assert.equal(await displaced.status, 200);
+    await choose("Frontend workspace");
+    await displaced.finish();
+    await expectRoute("Frontend Developer", third.id);
+    assert.ok(await routeTitle.evaluate(element => document.activeElement === element));
+  } finally {
+    displaced.release();
+  }
+
+  await button(page, "Browse maps").tap();
+  await choose("Frontend workspace");
+  await expectRoute("Frontend Developer", third.id);
+  assert.ok(await routeTitle.evaluate(element => document.activeElement === element));
+});
+
+test("a temporary remembered-route failure preserves its cache and keyboard retry restores focus", {
+  timeout: 30_000,
+  skip: !databaseUrl && !baseUrl ? "set TEST_DATABASE_URL or SWITCHYARD_TEST_URL for the account edition" : false,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ reducedMotion: "reduce" });
+  page.setDefaultTimeout(8_000);
+  await seedCharacterAccount(page.request, origin, "Recoverable route", "signal-keeper-male");
+  const saved = await saveHostedFixture(page.request, origin, { goal_id: "inventory-api" });
+  const path = origin + "/api/profiles/" + saved.id;
+  await rememberHostedRoute(page, saved.id);
+  await page.route(path, async (route) => {
+    await route.fulfill({ status: 503, json: { error: "Temporary route read failure." } });
+  }, { times: 1 });
+  await page.goto(origin);
+  await page.getByText("Could not reopen your last saved route.", { exact: true }).waitFor();
+  const retry = button(page.locator("#notice"), "Try again");
+  const remembered = () => page.evaluate(() => localStorage.getItem("switchyard.profile"));
+  assert.equal(await remembered(), saved.id);
+  await retry.press("Enter");
+  await page.locator("#route-summary").getByText(inventory, { exact: true }).waitFor();
+  await page.waitForFunction(() => document.activeElement.id === "route-title");
+  assert.equal(await remembered(), saved.id);
+  assert.equal(await retry.isVisible(), false);
+  await button(page, "Mark API done").click();
+  await page.locator("#quest-xp").getByText("25 XP", { exact: true }).waitFor();
+  await page.reload();
+  await page.locator("#quest-xp").getByText("25 XP", { exact: true }).waitFor();
+  assert.equal(await remembered(), saved.id);
+});
+
+test("a delayed remembered route cannot displace a newer draft, route, or account", {
+  timeout: 60_000,
+  skip: !databaseUrl && !baseUrl ? "set TEST_DATABASE_URL or SWITCHYARD_TEST_URL for the account edition" : false,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ hasTouch: true, reducedMotion: "reduce" });
+  await seedCharacterAccount(context.request, origin, "Remembered route owner", "cartographer-male");
+  const firstRoute = await saveHostedFixture(context.request, origin, { name: "Remembered inventory", goal_id: "inventory-api" });
+  const sameAccountRoute = await saveHostedFixture(context.request, origin, { name: "Newly chosen analysis", goal_id: "python-data-stack" });
+  const otherApi = await request.newContext();
+  t.after(() => otherApi.dispose());
+  const otherAccount = await seedCharacterAccount(otherApi, origin, "New route owner", "archivist-female");
+  const otherRoute = await saveHostedFixture(otherApi, origin, { name: "New owner's route", goal_id: "frontend-developer" });
+  const storedRoute = tab => tab.evaluate(() => localStorage.getItem("switchyard.profile"));
+
+  const draft = await openWithHeldRestore(context, origin, firstRoute.id);
+  try {
+    assert.equal(await draft.status, 200);
+    await startMap(draft.page, "Frontend Developer", "HTML");
+    const draftName = draft.page.getByLabel("Route name", { exact: true });
+    await draftName.fill("Unsaved frontend draft");
+    await draft.finish();
+    assert.equal(await draftName.inputValue(), "Unsaved frontend draft");
+    assert.equal(await draft.page.getByLabel("Destination").inputValue(), "frontend-developer");
+    await button(draft.page, "Build route").waitFor();
+    assert.equal(await draft.page.locator("#route-summary").getByText(inventory, { exact: true }).isVisible(), false);
+  } finally {
+    draft.release();
+  }
+  await draft.page.close();
+
+  const missing = await openWithHeldRestore(context, origin, randomUUID());
+  try {
+    assert.equal(await missing.status, 404);
+    await button(missing.page, "Open Python Data Stack").tap();
+    const chosen = missing.page.locator("#route-summary").getByText("Python Data Stack", { exact: true });
+    await chosen.waitFor();
+    assert.equal(await storedRoute(missing.page), sameAccountRoute.id);
+    await missing.finish();
+    await chosen.waitFor();
+    assert.equal(await storedRoute(missing.page), sameAccountRoute.id);
+    assert.equal(await missing.page.getByText(/Could not reopen your last saved route/).isVisible(), false);
+  } finally {
+    missing.release();
+  }
+  await missing.page.close();
+
+  const oldAccount = await openWithHeldRestore(context, origin, firstRoute.id);
+  try {
+    assert.equal(await oldAccount.status, 200);
+    await button(oldAccount.page, "Switch developer").tap();
+    await login(oldAccount.page, otherAccount);
+    await button(oldAccount.page, "Open Frontend Developer").tap();
+    const chosen = oldAccount.page.locator("#route-summary").getByText("Frontend Developer", { exact: true });
+    await chosen.waitFor();
+    await oldAccount.finish();
+    await chosen.waitFor();
+    await portrait(oldAccount.page, "Archivist, Female").waitFor();
+    assert.equal(await storedRoute(oldAccount.page), otherRoute.id);
+    assert.equal(await oldAccount.page.getByText("Remembered inventory", { exact: true }).count(), 0);
+  } finally {
+    oldAccount.release();
+  }
+});
+
+test("phone learners can continue, review completed practice, and focus the relevant station", {
+  timeout: 45_000,
+  skip: !databaseUrl && !baseUrl ? "set TEST_DATABASE_URL or SWITCHYARD_TEST_URL for the account edition" : false,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 780 }, hasTouch: true, reducedMotion: "reduce" });
+  page.setDefaultTimeout(8_000);
+  await seedCharacterAccount(page.request, origin, "Phone practice", "cartographer-female");
+  const route = await saveHostedFixture(page.request, origin, { name: "Inventory practice route", goal_id: "inventory-api", excluded: [430, 14, 13] });
+  await page.goto(origin);
+  const panel = page.locator("#mobile-practice");
+  assert.equal(await panel.isVisible(), false);
+  await button(page, "Open " + inventory).tap();
+  const advance = button(panel, "Continue practice");
+  const station = panel.locator("#mobile-practice-station");
+  const title = page.locator("#quest-title");
+  const expectStationFocus = () => page.waitForFunction(() => document.activeElement.id === "quest-practice-title");
+  await panel.getByRole("heading", { name: "Inventory practice route", exact: true }).waitFor();
+  await panel.getByText(inventory, { exact: true }).waitFor();
+  await station.getByText("API", { exact: true }).waitFor();
+  const actionRect = await advance.boundingBox();
+  assert.ok(actionRect && actionRect.x >= 0 && actionRect.x + actionRect.width <= 320);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  await advance.tap();
+  await expectStationFocus();
+  assert.equal(await title.innerText(), "API");
+  await button(page, "Mark API done").tap();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await station.getByText("REST API", { exact: true }).waitFor();
+  await page.locator("#quest-221").tap();
+  assert.equal(await title.innerText(), "API");
+  await advance.focus();
+  await page.keyboard.press("Enter");
+  await expectStationFocus();
+  assert.equal(await title.innerText(), "REST API");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await page.keyboard.press("Tab");
+  assert.equal(await button(page, "Mark REST API done").evaluate(element => element === document.activeElement), true);
+  await page.keyboard.press("Enter");
+  const review = button(panel, "Review practice");
+  await review.waitFor();
+  assert.equal(await advance.isVisible(), false);
+  await review.press("Enter");
+  await expectStationFocus();
+  assert.match(await title.innerText(), /^(API|REST API)$/);
+
+  const profileUrl = origin + "/api/profiles/" + route.id;
+  const saved = await (await page.request.get(profileUrl)).json();
+  const empty = await page.request.put(profileUrl, {
+    headers: { Origin: origin, "X-Switchyard-Request": "1" },
+    data: { version: saved.version, profile: { ...saved.profile, excluded: [377, 430, 14, 13] } },
+  });
+  assert.ok(empty.ok(), await empty.text());
+  await page.reload();
+  await page.locator("#route-summary").getByText(inventory, { exact: true }).waitFor();
+  assert.equal(await panel.isVisible(), false);
+});
+
+test("a missed check offers skill-specific fallback practice without changing route progress", {
+  timeout: 60_000,
+  skip: !databaseUrl && !baseUrl ? "set TEST_DATABASE_URL or SWITCHYARD_TEST_URL for the account edition" : false,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: "reduce" });
+  page.setDefaultTimeout(8_000);
+  await seedCharacterAccount(page.request, origin, "Practice after a check", "mechanist-female");
+  const route = await saveHostedFixture(page.request, origin, { goal_id: "inventory-api" });
+  const path = origin + "/api/profiles/" + route.id;
+  const before = await (await page.request.get(path)).json();
+  await page.goto(origin);
+  await button(page, "Open " + inventory).tap();
+  await page.locator("#quest-14").tap();
+  const learning = page.locator("#quest-detail .learning-panel");
+  const practice = button(learning, "Get practice for this check");
+  const check = button(learning, "Check answer");
+  assert.equal(await practice.isVisible(), false);
+  await learning.getByRole("radio", { name: "COMMIT", exact: true }).check();
+  await check.tap();
+  await learning.getByText("Knowledge check: Not passed yet (1 attempt)", { exact: true }).waitFor();
+  await practice.waitFor();
+  await page.locator("#next-title").getByText("API", { exact: true }).waitFor();
+  const [response] = await Promise.all([
+    page.waitForResponse((result) => result.url() === path + "/coach?skill_id=14" && result.request().method() === "POST"),
+    practice.tap(),
+  ]);
+  assert.ok(response.ok(), await response.text());
+  const exercise = await response.json();
+  if (!baseUrl || exercise.source === "fallback") {
+    assert.equal(exercise.source, "fallback");
+    assert.match(exercise.exercise, /PostgreSQL transaction/);
+    assert.equal(exercise.check, "Query the table again after the transaction ends. Its quantity is 5.");
+    await learning.getByText("Built-in practice", { exact: true }).waitFor();
+  } else {
+    assert.equal(exercise.source, "model");
+    await learning.getByText("Coached practice", { exact: true }).waitFor();
+  }
+  await learning.getByText("How to check your work", { exact: true }).waitFor();
+  await learning.getByText(exercise.check, { exact: true }).waitFor();
+  assert.deepEqual(await (await page.request.get(path)).json(), before);
+
+  await page.reload();
+  await page.locator("#quest-14").tap();
+  await practice.waitFor();
+  await learning.getByRole("radio", { name: "ROLLBACK", exact: true }).check();
+  await check.tap();
+  await learning.getByText("Knowledge check: Passed (2 attempts)", { exact: true }).waitFor();
+  assert.equal(await practice.isVisible(), false);
+  assert.deepEqual(await (await page.request.get(path)).json(), before);
 });

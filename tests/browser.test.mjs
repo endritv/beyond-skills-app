@@ -41,9 +41,9 @@ test("a learner rebuilds a route, keeps progress and recovers a stale tab", { ti
   await checkAccessibility(page);
   await page.getByRole("button", { name: "Edit starting point" }).click();
   await page.getByLabel("Search skills").fill("Git");
-  await page.getByRole("button", { name: "Add Git to route", exact: true }).click();
+  await page.getByRole("button", { name: "Add to route · Git", exact: true }).click();
   await page.getByLabel("Search skills").fill("Docker");
-  await page.getByRole("button", { name: "Exclude Docker", exact: true }).click();
+  await page.getByRole("button", { name: "Exclude · Docker", exact: true }).click();
   await page.getByRole("button", { name: "Rebuild route" }).click();
   await page.getByText("Route changes", { exact: true }).waitFor();
   assert.match(await page.locator("#route-changes").innerText(), /Added Git/);

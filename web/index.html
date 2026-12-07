@@ -34,6 +34,18 @@
       </div>
     </header>
     <main id="main" class="shell">
+      <section id="mobile-practice" class="mobile-practice" aria-labelledby="mobile-practice-title" hidden>
+        <div class="mobile-practice-copy">
+          <h1 id="mobile-practice-title"></h1>
+          <p id="mobile-practice-destination" class="mobile-practice-destination" hidden></p>
+          <p class="mobile-practice-next">
+            <strong id="mobile-practice-station"></strong>
+            <span id="mobile-practice-minutes"></span>
+          </p>
+        </div>
+        <button type="button" id="continue-practice" class="button button-main"
+          aria-controls="quest-detail" aria-describedby="mobile-practice-station mobile-practice-minutes" hidden>Continue practice</button>
+      </section>
       <section class="hero" aria-labelledby="page-title">
         <div class="hero-text">
           <h1 id="page-title">Map your<br>next skill.</h1>
@@ -122,6 +134,17 @@
                   <label for="years">Years of experience</label>
                   <input id="years" type="number" min="0" max="255" step="1" required inputmode="numeric">
                 </div>
+                <details id="skill-import" class="journal skill-import" hidden>
+                  <summary>Reuse my starting skills</summary>
+                  <div class="field">
+                    <label for="skill-source">Copy skills from</label>
+                    <select id="skill-source"></select>
+                  </div>
+                  <p id="import-status" class="field-hint" role="status"></p>
+                  <div id="import-options"></div>
+                  <button type="button" id="apply-skills" class="button button-quiet" hidden>Use selected skills</button>
+                  <button type="button" id="retry-skills" class="button button-small" hidden>Retry skill preview</button>
+                </details>
                 <div id="skill-selections"></div>
                 <div class="field search-field">
                   <label for="skill-search">Search skills</label>

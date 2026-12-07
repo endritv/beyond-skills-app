@@ -83,7 +83,7 @@ async function enterStartingPoint(page, { name, goal, years, sqlLevel }) {
   await page.getByLabel("Destination").selectOption({ label: goal });
   await page.getByLabel("Years of experience").fill(String(years));
   await page.getByLabel("Search skills").fill("SQL");
-  await button(page, "Record SQL as known").tap();
+  await button(page, "I know this · SQL").tap();
   await page.getByLabel("SQL level").selectOption(String(sqlLevel));
 }
 
