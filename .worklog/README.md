@@ -131,3 +131,9 @@
 - **Choice** Offer four character classes with two portraits each. Use the best saved route to dress the character at its current rank.
 - **Why** A developer can recognize their character across maps and devices. The same completed skill on two maps cannot earn extra character points.
 - **Commits** `git log --grep='Decision: D12'`
+
+## D13. Keep character identity through promotions
+
+- **Choice** Keep the starting face and hair when the uniform changes. Give each rank its own setting and frame.
+- **Why** A promotion should be recognizable as the same developer earning better gear. A distinct frame shape also helps distinguish ranks at header size.
+- **Commits** `git log --grep='Decision: D13'`
