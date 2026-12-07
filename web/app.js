@@ -957,12 +957,12 @@ function renderRank() {
   const missingPeers = Math.max(0, 5 - peerCount);
   const focusedStanding = hosted && document.activeElement?.closest("#rank-comparison");
   const comparison = hosted ? standingPanel() : el("div", { id: "rank-comparison", class: "rank-comparison" },
-    el("p", { class: "rank-label" }, "Local comparison"),
+    el("p", { class: "rank-label" }, "Peer comparison"),
     rank.ahead_percent === null
-      ? el("strong", {}, missingPeers + (missingPeers === 1 ? " more profile needed for a comparison." : " more profiles needed for a comparison."))
-      : el("strong", {}, rank.ahead_percent + "% of other saved profiles have a lower rank score."),
-    el("p", {}, peerCount + (peerCount === 1 ? " other saved profile on this computer." : " other saved profiles on this computer.")),
-    rank.ahead_percent === null ? "" : el("p", {}, "Ties count toward the group size."),
+      ? el("strong", {}, peerCount === 0
+        ? "Once there are five other learner profiles, you’ll see how your score compares."
+        : missingPeers + (missingPeers === 1 ? " more profile unlocks your comparison." : " more profiles unlock your comparison."))
+      : el("strong", {}, rank.ahead_percent + "% of the " + peerCount + " other learner profiles have a lower score."),
   );
   deck.dataset.tier = rank.tier.toLowerCase();
   deck.replaceChildren(identity, stats, comparison);
@@ -998,18 +998,18 @@ function renderStanding(panel = document.getElementById("rank-comparison")) {
     if (!state?.error) panel.append(el("p", {}, "Checking participation for this map…"));
   } else if (!data.participating) {
     panel.append(
-      el("p", {}, "Off. Opt in to compare your highest rank score on this map with other participants."),
+      el("p", {}, "Compare your best score with other developers who join on this map."),
       action("Join map comparison", () => changeStanding(true), "quiet"),
     );
   } else {
     const missing = Math.max(0, 5 - data.peer_count);
     panel.append(
       el("strong", { id: "standing-result" }, data.ahead_percent === null
-        ? missing + (missing === 1 ? " more account needed for a percentage." : " more accounts needed for a percentage.")
-        : data.ahead_percent + "% of other participating accounts have a lower score."),
-      el("p", { id: "standing-peers" }, data.peer_count + (data.peer_count === 1 ? " other participating account." : " other participating accounts.")),
+        ? (data.peer_count === 0
+          ? "Once five other developers join, you’ll see how your score compares on this map."
+          : "Your comparison unlocks when " + missing + (missing === 1 ? " more developer joins." : " more developers join."))
+        : data.ahead_percent + "% of the " + data.peer_count + " other developers in this comparison have a lower score."),
       el("p", { id: "standing-points" }, "Your best on this map: " + data.points + (data.points === 1 ? " point." : " points.")),
-      data.ahead_percent === null ? "" : el("p", {}, "Tied accounts count in the group."),
       action("Leave map comparison", () => changeStanding(false), "quiet"),
     );
   }

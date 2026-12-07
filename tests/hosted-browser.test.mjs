@@ -271,7 +271,7 @@ test("map comparison is opt-in, counts accounts once and refreshes after practic
   await register(page, account);
   await button(page, "Build route").tap();
   const panel = page.locator("#rank-comparison");
-  await panel.getByText(/Off\. Opt in/).waitFor();
+  await panel.getByText("Compare your best score with other developers who join on this map.", { exact: true }).waitFor();
   assert.equal(await panel.locator("#standing-result").count(), 0);
   await button(panel, "Join map comparison").tap();
   await button(panel, "Leave map comparison").waitFor();
@@ -294,11 +294,10 @@ test("map comparison is opt-in, counts accounts once and refreshes after practic
     }
     await button(page, "Mark HTML done").tap();
     await panel.getByText("Your best on this map: 4 points.", { exact: true }).waitFor();
-    await panel.getByText(baseline + 5 + " other participating accounts.", { exact: true }).waitFor();
     const joined = await (await page.request.get(origin + endpoint)).json();
     assert.equal(joined.peer_count, baseline + 5);
     if (baseline === 0) assert.equal(joined.ahead_percent, 40);
-    await panel.getByText(joined.ahead_percent + "% of other participating accounts have a lower score.", { exact: true }).waitFor();
+    await panel.getByText(joined.ahead_percent + "% of the " + joined.peer_count + " other developers in this comparison have a lower score.", { exact: true }).waitFor();
     await checkAccessibility(page);
     await button(panel, "Leave map comparison").tap();
     await button(panel, "Join map comparison").waitFor();

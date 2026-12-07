@@ -46,24 +46,23 @@ test("practice promotes the developer and recalculates the comparison against sa
   const mark = page.getByRole("button", { name: "Mark API done", exact: true });
 
   await seedProfile(page, "Morgan Ellis", [{ id: sql, level: 2 }]);
+  await selectDeveloper(page, "Morgan Ellis");
+  await comparison.getByText("Once there are five other learner profiles, you’ll see how your score compares.", { exact: true }).waitFor();
   await seedProfile(page, "Sam Patel");
   await seedProfile(page, "Toni Lin", [{ id: sql, level: 1 }]);
   await seedProfile(page, "Taylor Alvarez", [{ id: sql, level: 2 }]);
   await seedProfile(page, "Jamie Okafor", [{ id: sql, level: 3 }]);
-  await selectDeveloper(page, "Morgan Ellis");
+  await page.reload();
   await rankText(page, "rank-tier", "Common");
   await rankText(page, "rank-points", "2 rank points");
   await rankText(page, "rank-next", "4 points to Uncommon");
-  await comparison.getByText("4 other saved profiles on this computer.", { exact: true }).waitFor();
-  await comparison.getByText("1 more profile needed for a comparison.", { exact: true }).waitFor();
+  await comparison.getByText("1 more profile unlocks your comparison.", { exact: true }).waitFor();
   assert.doesNotMatch(await comparison.innerText(), /%/);
   assert.equal(await motionCount(), 0);
 
   await seedProfile(page, "Jordan Chen", [{ id: sql, level: 3 }, { id: javascript, level: 3 }]);
   await page.reload();
-  await comparison.getByText("40% of other saved profiles have a lower rank score.", { exact: true }).waitFor();
-  await comparison.getByText("5 other saved profiles on this computer.", { exact: true }).waitFor();
-  await comparison.getByText("Ties count toward the group size.", { exact: true }).waitFor();
+  await comparison.getByText("40% of the 5 other learner profiles have a lower score.", { exact: true }).waitFor();
   assert.equal(await motionCount(), 0);
   await checkAccessibility(page);
 
