@@ -647,3 +647,181 @@ test("a returning account with a saved route and no prior portrait completes onb
   await picker.getByText("75 rank points", { exact: true }).waitFor();
   assert.equal(await picker.locator("#character-rank-progress").isVisible(), false);
 });
+
+// Each rectangle is inside the face or hair of that independently decoded 320px starting image.
+const identitySamples = {
+  "cartographer-male": [[133, 112, 48, 36], [88, 92, 24, 17]],
+  "cartographer-female": [[134, 116, 48, 36], [71, 101, 24, 20]],
+  "mechanist-male": [[137, 107, 48, 36], [88, 53, 24, 20]],
+  "mechanist-female": [[146, 116, 44, 36], [83, 63, 24, 18]],
+  "signal-keeper-male": [[120, 110, 48, 34], [76, 108, 20, 17]],
+  "signal-keeper-female": [[127, 106, 46, 34], [70, 110, 26, 18]],
+  "archivist-male": [[137, 104, 44, 34], [95, 64, 24, 18]],
+  "archivist-female": [[139, 103, 46, 35], [83, 77, 22, 18]],
+};
+
+test("all ranked character renders preserve the starting face and hair with six distinct scenes and silhouettes", {
+  timeout: 90_000,
+  skip: !databaseUrl && !baseUrl ? "set TEST_DATABASE_URL or SWITCHYARD_TEST_URL for the account edition" : false,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 780 }, hasTouch: true, reducedMotion: "reduce" });
+  page.setDefaultTimeout(8_000);
+  const headers = { Origin: origin, "X-Switchyard-Request": "1" };
+  const run = randomUUID();
+  assert.ok((await page.request.post(origin + "/api/auth/register", {
+    headers,
+    data: { name: "Rank rendering", email: "rank-rendering-" + run + "@example.test", password: run },
+  })).ok());
+  assert.ok((await page.request.put(origin + "/api/character", {
+    headers,
+    data: { character_id: "cartographer-male" },
+  })).ok());
+  const catalog = await page.request.get(origin + "/api/catalog");
+  assert.ok(catalog.ok());
+  const { skills } = await catalog.json();
+  const profile = { goal_id: "inventory-api", experience_years: 0, skills: [], added: [], excluded: [] };
+  const posted = await page.request.post(origin + "/api/profiles", { headers, data: profile });
+  assert.ok(posted.ok());
+  let saved = await posted.json();
+  const hitRegions = new Set();
+  const scenePixels = new Set();
+
+  for (const [tier, points] of [["Common", 0], ["Uncommon", 6], ["Rare", 15], ["Epic", 30], ["Legendary", 50], ["Mythic", 75]]) {
+    if (points > 0) {
+      profile.skills = skills.slice(0, Math.ceil(points / 3))
+        .map(({ id }, index) => ({ id, level: Math.min(3, points - index * 3) }));
+      const updated = await page.request.put(origin + "/api/profiles/" + saved.id, {
+        headers,
+        data: { version: saved.version, profile },
+      });
+      assert.ok(updated.ok());
+      saved = await updated.json();
+    }
+
+    await page.goto(origin);
+    await page.locator("#character-rank").getByText("Account rank: " + tier, { exact: true }).waitFor();
+    await portrait(page, "Cartographer, Male").waitFor();
+    await button(page, "Change character").tap();
+    const picker = characterPicker(page);
+    await picker.locator("#character-selection-tier").getByText("Account rank: " + tier, { exact: true }).waitFor();
+    await page.waitForFunction(() => {
+      const tiles = [...document.querySelectorAll("#character-choices img")];
+      const portraits = [document.querySelector("#character-avatar"), document.querySelector("#character-selection-image"), ...tiles];
+      return tiles.length === 8 && portraits.every(image => image?.complete && image.naturalWidth > 0);
+    });
+
+    const { layers, sceneArt } = await page.evaluate(async () => {
+      const wrappers = [
+        document.querySelector("#character-avatar-frame"),
+        document.querySelector("#character-selection-portrait"),
+        document.querySelector('#character-choices label:has(input[value="cartographer-male"]) .character-portrait'),
+      ];
+      const layers = wrappers.map((frame) => {
+        const actor = frame.querySelector("img");
+        const background = getComputedStyle(actor).backgroundImage;
+        const backdrop = background.match(/^url\("(.*)"\)$/)?.[1];
+        if (!backdrop) throw new Error("Missing rank backdrop: " + background);
+        return {
+          tier: frame.dataset.tier,
+          geometry: getComputedStyle(frame).clipPath,
+          url: new URL(backdrop).pathname,
+          portrait: new URL(actor.currentSrc).pathname,
+          showingActor: getComputedStyle(actor).opacity === "1" &&
+            getComputedStyle(actor).visibility === "visible" && actor.getBoundingClientRect().width > 0,
+        };
+      });
+      const scene = new Image();
+      scene.src = layers[0].url;
+      await scene.decode();
+      const miniature = document.createElement("canvas");
+      miniature.width = miniature.height = 24;
+      miniature.getContext("2d").drawImage(scene, 0, 0, 24, 24);
+      return { layers, sceneArt: miniature.toDataURL() };
+    });
+    for (const layer of layers.slice(1)) {
+      for (const key of Object.keys(layer)) assert.ok(layer[key] === layers[0][key], tier + " shares " + key);
+    }
+    assert.equal(layers[0].tier, tier.toLowerCase());
+    assert.equal(layers[0].url, "/characters/rank-" + tier.toLowerCase() + ".webp");
+    assert.equal(layers[0].portrait, points >= 30 ? "/characters/cartographer-male-veteran.webp" : "/characters/cartographer-male.webp");
+    assert.equal(layers[0].showingActor, true);
+    scenePixels.add(sceneArt);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+    assert.equal(await picker.evaluate(element => element.scrollWidth <= element.clientWidth), true);
+
+    const firstFrame = picker.locator('#character-choices label:has(input[value="cartographer-male"]) .character-portrait');
+    await firstFrame.scrollIntoViewIfNeeded();
+    const hitRegion = await firstFrame.evaluate((frame) => {
+      const { left, top, width, height } = frame.getBoundingClientRect();
+      let points = "";
+      for (let y = 0.04; y < 1; y += 0.08) {
+        for (let x = 0.04; x < 1; x += 0.08) {
+          const hit = document.elementFromPoint(left + x * width, top + y * height);
+          points += frame.contains(hit) ? "1" : "0";
+        }
+      }
+      return points;
+    });
+    assert.ok(hitRegion.includes("1"), tier + " frame is visible in the picker");
+    hitRegions.add(hitRegion);
+
+    if (tier === "Epic" || tier === "Mythic") {
+      const comparisons = await page.evaluate(async (samples) => Promise.all(Object.entries(samples).map(async ([id, regions]) => {
+        const image = document.querySelector(`#character-choices label:has(input[value="${id}"]) img`);
+        const reference = new Image();
+        reference.src = "/characters/" + id + ".webp";
+        await reference.decode();
+        const source = document.createElement("canvas");
+        source.width = reference.naturalWidth;
+        source.height = reference.naturalHeight;
+        const starting = source.getContext("2d");
+        starting.drawImage(reference, 0, 0);
+        const current = document.createElement("canvas");
+        current.width = image.naturalWidth;
+        current.height = image.naturalHeight;
+        const dressed = current.getContext("2d");
+        dressed.drawImage(image, 0, 0);
+        function compare(x, y, width, height) {
+          const a = starting.getImageData(x, y, width, height).data;
+          const b = dressed.getImageData(x, y, width, height).data;
+          let sourceOpaque = 0;
+          let sharedOpaque = 0;
+          let same = 0;
+          for (let offset = 0; offset < a.length; offset += 4) {
+            if (a[offset + 3] !== 255) continue;
+            sourceOpaque++;
+            if (b[offset + 3] !== 255) continue;
+            sharedOpaque++;
+            if (a[offset] === b[offset] && a[offset + 1] === b[offset + 1] && a[offset + 2] === b[offset + 2]) same++;
+          }
+          return { sourceOpaque, sharedOpaque, same };
+        }
+        const sprite = dressed.getImageData(0, 0, current.width, current.height).data;
+        let transparent = 0;
+        for (let offset = 3; offset < sprite.length; offset += 4) if (sprite[offset] === 0) transparent++;
+        return {
+          id,
+          size: [current.width, current.height],
+          identity: regions.map(region => compare(...region)),
+          uniform: compare(94, 244, 130, 56),
+          transparent,
+        };
+      })), identitySamples);
+      for (const { id, size, identity, uniform, transparent } of comparisons) {
+        const detail = tier + " " + id;
+        assert.deepEqual(size, [320, 320], detail);
+        for (const { sourceOpaque, same } of identity) {
+          assert.ok(sourceOpaque >= 200, detail + " has enough opaque face or hair samples");
+          assert.equal(same, sourceOpaque, detail + " keeps its starting face and hair");
+        }
+        assert.ok(uniform.sharedOpaque - uniform.same > 1_000, detail + " changes clothing below the head");
+        assert.ok(transparent > 5_120, detail + " lets the scene show through");
+      }
+    }
+  }
+  assert.equal(hitRegions.size, 6, "the rank frames clip different areas in Chromium");
+  assert.equal(scenePixels.size, 6, "each scene has different artwork");
+});
