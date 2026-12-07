@@ -137,3 +137,9 @@
 - **Choice** Keep the starting face and hair when the uniform changes. Give each rank its own setting and frame.
 - **Why** A promotion should be recognizable as the same developer earning better gear. A distinct frame shape also helps distinguish ranks at header size.
 - **Commits** `git log --grep='Decision: D13'`
+
+## D14. Preview and recover a character choice
+
+- **Choice** Preview before saving. Keep the map and selected portrait through a failed request, and refresh the portrait in other tabs after a successful save.
+- **Why** A learner can check the character before committing and recover from an interruption without starting a route again.
+- **Commits** `git log --grep='Decision: D14'`
