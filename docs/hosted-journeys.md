@@ -2,8 +2,10 @@
 
 ## Browse and save a map
 
+From the landing page, go straight to the map directory and explore a destination before creating an account. The header gives returning learners a direct sign-in. The footer links to the project and the top of the page. Keyboard navigation and reduced-motion preferences apply throughout.
+
 1. Explore a map in the public directory, then choose **Save this map**. The preview lists its target skills and the number of accounts with a route saved for that destination.
-2. Sign in or create an account with a display name, email and password. Switchyard keeps the map you chose while you sign in.
+2. Sign in or create an account with a display name and email. For registration, enter a password of 12 to 128 characters and confirm it. A field with a problem explains what to fix. A mismatched confirmation keeps the form open. Switchyard keeps the map you chose while you sign in.
 3. If your account has no character, the picker names the map you are saving. Preview a character and confirm it. The starting-point editor then opens on the map you picked. Record your experience and known skills, then choose **Build route**.
 
 A returning account without a saved character sees the same picker. With no pending map, Switchyard reopens the remembered route when available or shows the directory with the account’s saved routes. Open **Saved routes** to resume a route from this browser or another device. A route without its own name uses the account’s display name. Numbered labels distinguish duplicate names.

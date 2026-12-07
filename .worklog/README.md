@@ -155,3 +155,9 @@
 - **Choice** Give the newest navigation priority and put the next exercise at the top of a saved mobile route. Tie follow-up coaching to a recorded missed check. Add six checks on frequently used stations. Let learners choose which starting skills to bring to another route.
 - **Why** A returning learner can resume the right task on a phone, get help on the station they missed, and use an existing self-rating again without duplicating completed practice. [Acceptance criteria](../docs/spec.md#returning-to-practice)
 - **Commits** `git log --grep='Decision: D16'`
+
+## D17. Open the map directory and make registration easier to correct
+
+- **Choice** Lead with map discovery and keep sign-in in the header. Check registration fields in the browser and keep password confirmation there. Use a single compressed night-yard illustration, local icons and a few animated pixels.
+- **Why** Visitors can see what they want to learn before signing up. A typing mistake can be fixed in place. A static illustration keeps the scene intact for learners who pause the motion. [Account journey](../docs/hosted-journeys.md#browse-and-save-a-map)
+- **Commits** `git log --grep='Decision: D17'`

@@ -64,6 +64,14 @@ A signed-in developer previews the selected character and current account rank b
 
 ## Returning to practice
 
+### Public landing and account forms
+
+A signed-out visitor can browse maps without an account, or sign in from the header. Saving a map carries its destination through registration and character selection. Registration checks the display name, email, password and confirmation before sending a request. Show a field-specific message and focus the first invalid input on submission. Send only name, email and password to the existing registration endpoint. The Rust handler continues to validate the submitted fields. Sign-in and developer switching require email and password. Closing the form clears password entries.
+
+The landing page includes a local pixel-art illustration and self-hosted icons. Ambient movement respects reduced-motion settings and can be paused. At phone widths, the page fits without horizontal scrolling and the next exercise on a saved route stays within reach.
+
+### Route restoration and coaching
+
 The last deliberate navigation wins. A delayed saved-route read may change the screen or remembered route only while its account and navigation are current. On a phone, a saved route offers **Continue practice** in the first viewport. It opens and focuses the first unfinished exercise even if the learner inspected a later station. A finished route offers review.
 
 After a missed knowledge check, the hosted client can request `POST /api/profiles/{id}/coach?skill_id={station}`. The signed-in owner must have that station on the route and an unresolved miss for its check. An unavailable route or station returns 404. A check without an unresolved miss returns 409. Success returns the existing exercise, check and source fields. Model failure returns a lesson-based exercise. Asking for help leaves attempts, self-ratings, practice and XP unchanged. Omitting the query keeps the next-station coach.
