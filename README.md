@@ -4,7 +4,7 @@ Switchyard turns a developer's skills and goal into a playable learning map. Pic
 
 Built with Rust 2024, Axum, Tokio, SQLx and PostgreSQL. One Rust executable serves the browser interface and API. SQLite is available for earlier, offline installations. Node is needed for browser tests.
 
-[Watch the 95-second screen recording](https://raw.githubusercontent.com/endritv/beyond-skills-app/main/docs/demo.mp4)
+[Watch the 76-second screen recording](https://raw.githubusercontent.com/endritv/beyond-skills-app/main/docs/demo.mp4)
 
 ![Avery's signed-in Inventory API route after earning the Uncommon tier and 25 XP](docs/preview.png)
 
@@ -16,7 +16,9 @@ Install Docker with Compose and OpenSSL. From the repository root run:
 scripts/compose up --build --detach --wait
 ~~~
 
-Open [Switchyard’s map directory](http://127.0.0.1:3108). Explore a map, choose **Save this map**, then create an account with a display name, email and password. Set your starting skills and build your route. Return to the same installation with your email and password to reopen your saved maps. On a phone, use a deployment served over HTTPS. The local Compose port listens on your computer’s loopback interface.
+Open [Switchyard’s map directory](http://127.0.0.1:3108). Explore a map, choose **Save this map**, then create an account with a display name, email and password. Choose your character, then set your starting skills and build your route. Return to the same installation with your email and password to reopen your saved maps. On a phone, use a deployment served over HTTPS. The local Compose port listens on your computer’s loopback interface.
+
+Choose a Cartographer, Mechanist, Signal Keeper or Archivist. Each has a male and a female portrait. Your character appears beside your name and wears the insignia of your highest-scoring saved route. Epic unlocks a veteran uniform for each class. Legendary adds a crown insignia and Mythic a sunburst. Open **Change character** to see your points or pick a new portrait. Your skills and practice stay with your account. [See the eight veteran portraits](docs/characters.webp)
 
 On a shared browser, choose **Switch developer** and sign in with the next developer’s email and password. Their registered name appears in the header and **Saved routes** shows their maps. Cancelling or entering an incorrect password keeps your current account open.
 

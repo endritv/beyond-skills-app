@@ -25,3 +25,5 @@ The same four workers returned for the named profiles and larger catalog. The co
 For developer tiers, the planner worker wrote the scoring rules, the service worker calculated peer scores within the journal read transaction, and the interface worker built the promotion stamp. The browser worker checked the comparison before and after a tie, after undo, and with reduced motion enabled.
 
 For the account edition the four workers split registration and sessions, PostgreSQL persistence, the learning catalog, and the mobile journey. The manager integrated the Docker stack, ran a real database restart with a saved route, and upgraded the offline SQLite library after RustSec flagged it. Catalog tests edited a database exercise and confirmed that the planner picked up the change after restart.
+
+For character onboarding, the four workers handled the account API, the picker, rank styling and browser tests. The manager generated eight starting portraits and eight veteran uniforms and recorded a developer earning Epic by completing a station. The browser tests also cover a returning developer who saved a route before characters existed.
