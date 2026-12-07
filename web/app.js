@@ -19,6 +19,9 @@ let rosterLoad = "idle";
 let journal;
 let journalRequest = 0;
 let journalLoad = "idle";
+let rankHistory;
+let promotionRevision;
+let promotionToast;
 let nameTouched = false;
 let editing = false;
 let busy = false;
@@ -284,6 +287,7 @@ function resetDeveloperView() {
   journalRequest++;
   journal = undefined;
   journalLoad = "idle";
+  resetRank();
   ui.journal.open = false;
   ui["route-changes"].replaceChildren();
 }
@@ -590,7 +594,7 @@ function renderQuest(animate = false) {
     el("h3", {}, "Practice"),
     el("p", { class: "quest-exercise" }, step.exercise),
     el("div", { class: "quest-actions" },
-      action(step.done ? "Undo completion" : "Mark done", () => updateProgress(step), step.done ? "quiet" : "main", {
+      action(step.done ? "Undo completion" : "Mark " + step.name + " done", () => updateProgress(step), step.done ? "quiet" : "main", {
         "data-request": "",
         "aria-label": step.done ? "Undo completion for " + step.name : "Mark " + step.name + " done",
         id: "progress-" + step.id,
@@ -640,6 +644,7 @@ function renderWorkspace() {
   renderRoute();
   renderNext();
   renderJournal();
+  renderRank();
   renderEditorState();
   ui["profile-summary"].replaceChildren();
   if (snapshot) {
@@ -653,6 +658,120 @@ function renderWorkspace() {
     }
     ui["profile-summary"].append(list);
   }
+}
+
+const rankMarks = {
+  Common: "I",
+  Uncommon: "II",
+  Rare: "III",
+  Epic: "IV",
+  Legendary: "V",
+  Mythic: "VI",
+};
+
+function resetRank() {
+  rankHistory = undefined;
+  promotionRevision = undefined;
+  clearPromotionStatus();
+  delete ui["developer-rank"].dataset.tier;
+  ui["developer-rank"].replaceChildren();
+}
+
+function clearPromotionStatus() {
+  clearTimeout(promotionToast);
+  const status = ui["rank-promotion-status"];
+  status.classList.add("sr-only");
+  status.textContent = "";
+}
+
+function expectRankChange(previous, updated) {
+  if (!previous || rankHistory?.id !== previous.id) return;
+  if (rankHistory.version === previous.version || promotionRevision === previous.version) {
+    promotionRevision = updated.version;
+    clearPromotionStatus();
+  }
+}
+
+function renderRank() {
+  const deck = ui["developer-rank"];
+  deck.hidden = !snapshot;
+  if (!snapshot) return;
+  const isLoading = journalLoad === "loading" || journalLoad === "idle" || journal?.version !== snapshot.version;
+  deck.setAttribute("aria-busy", String(isLoading && journalLoad !== "error" && journalLoad !== "stale"));
+  if (journalLoad === "error" || journalLoad === "ready" && !journal.rank) {
+    deck.replaceChildren(el("p", { class: "rank-message" }, "Could not load your developer rank."),
+      action("Retry rank", retryRank, "quiet", { id: "retry-rank" }));
+    return;
+  }
+  if (journalLoad === "stale") {
+    deck.replaceChildren(el("p", { class: "rank-message" }, "This rank belongs to a newer profile revision."));
+    if (!conflict) deck.append(action("Load latest rank", loadLatest, "quiet"));
+    return;
+  }
+  if (isLoading) {
+    if (!deck.querySelector("#rank-medal")) {
+      deck.replaceChildren(el("p", { class: "rank-message" }, "Loading developer rank…"));
+    }
+    return;
+  }
+
+  const rank = journal.rank;
+  const pointsUntil = rank.next_at === null ? null : rank.next_at - rank.points;
+  const medal = el("div", { id: "rank-medal", class: "rank-medal", "aria-hidden": "true" },
+    el("span", { class: "medal-inset" }, el("i", { class: "medal-rail" }), rankMarks[rank.tier]),
+  );
+  const identity = el("div", { class: "rank-identity" },
+    medal,
+    el("div", {},
+      el("p", { class: "rank-label" }, "Developer rank"),
+      el("h2", { id: "rank-tier", tabindex: "-1" }, rank.tier),
+    ),
+  );
+  const stats = el("div", { class: "rank-stats" },
+    el("strong", { id: "rank-points" }, rank.points + (rank.points === 1 ? " rank point" : " rank points")),
+    el("p", { class: "rank-sources" }, rank.practice_points + " from practice / " + rank.skill_points + " from recorded skill levels"),
+    el("p", { id: "rank-next" }, pointsUntil === null ? "Highest tier reached" :
+      pointsUntil + (pointsUntil === 1 ? " point to " : " points to ") + rank.next_tier),
+  );
+  const peerCount = rank.peer_count;
+  const missingPeers = Math.max(0, 5 - peerCount);
+  const comparison = el("div", { id: "rank-comparison", class: "rank-comparison" },
+    el("p", { class: "rank-label" }, "Local comparison"),
+    rank.ahead_percent === null
+      ? el("strong", {}, missingPeers + (missingPeers === 1 ? " more profile needed for a comparison." : " more profiles needed for a comparison."))
+      : el("strong", {}, rank.ahead_percent + "% of other saved profiles have a lower rank score."),
+    el("p", {}, peerCount + (peerCount === 1 ? " other saved profile on this computer." : " other saved profiles on this computer.")),
+    rank.ahead_percent === null ? "" : el("p", {}, "Ties count toward the group size."),
+  );
+  deck.dataset.tier = rank.tier.toLowerCase();
+  deck.replaceChildren(identity, stats, comparison);
+}
+
+async function retryRank() {
+  const id = snapshot?.id;
+  await refreshJournal();
+  if (snapshot?.id !== id || document.activeElement !== document.body) return;
+  (document.getElementById("rank-tier") || document.getElementById("retry-rank"))?.focus();
+}
+
+function stampPromotion(tier) {
+  const status = ui["rank-promotion-status"];
+  const medal = document.getElementById("rank-medal");
+  const bounds = medal.getBoundingClientRect();
+  status.textContent = "Promoted to " + tier + ".";
+  if (bounds.top < 0 || bounds.bottom > window.innerHeight) {
+    status.classList.remove("sr-only");
+    promotionToast = setTimeout(() => status.classList.add("sr-only"), 3800);
+  }
+  if (prefersReducedMotion()) return;
+  medal.animate(
+    [
+      { transform: "scale(1.28) rotate(-10deg)", opacity: .45 },
+      { transform: "scale(.94) rotate(3deg)", opacity: 1, offset: .62 },
+      { transform: "none", opacity: 1 },
+    ],
+    { duration: 340, easing: "cubic-bezier(.24,.65,.32,1)" },
+  );
 }
 
 const activityDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -735,21 +854,34 @@ async function refreshJournal() {
   const requestID = ++journalRequest;
   journalLoad = "loading";
   renderJournal();
+  renderRank();
+  let promotion;
   try {
     const result = await request(profilePath(id) + "/journal");
     if (journalRequest !== requestID || snapshot?.id !== id || snapshot.version !== version) return;
     if (result.version !== version) {
       journal = undefined;
       journalLoad = "stale";
+      resetRank();
     } else {
       journal = result;
       journalLoad = "ready";
+      if (result.rank) {
+        if (rankHistory?.id === id && promotionRevision === version &&
+            result.rank.tier !== rankHistory.rank.tier && result.rank.points > rankHistory.rank.points) {
+          promotion = result.rank.tier;
+        }
+        rankHistory = { id, version, rank: result.rank };
+        promotionRevision = undefined;
+      }
     }
   } catch {
     if (journalRequest !== requestID || snapshot?.id !== id || snapshot.version !== version) return;
     journalLoad = "error";
   }
   renderJournal();
+  renderRank();
+  if (promotion) stampPromotion(promotion);
 }
 
 function prefersReducedMotion() {
@@ -815,7 +947,10 @@ async function mutation(work, onSuccess, button) {
   } catch (error) {
     if (error.status === 409 && snapshot) {
       conflict = true;
-      if (journalLoad === "stale") renderJournal();
+      if (journalLoad === "stale") {
+        renderJournal();
+        renderRank();
+      }
       const message = editing
         ? "The route changed in another session. Load the latest route to continue. Your unsaved edits will be cleared."
         : "The route changed in another session. Load the latest route to continue.";
@@ -838,6 +973,7 @@ async function loadLatest() {
     coach = null;
     editing = false;
     conflict = false;
+    resetRank();
     ui["route-changes"].replaceChildren();
     renderWorkspace();
     refreshJournal();
@@ -858,6 +994,7 @@ function saveRoute(profile, button) {
     ? request(profilePath(), "PUT", { version: previous.version, profile })
     : request("/profiles", "POST", profile);
   return mutation(work, (updated) => {
+    expectRankChange(previous, updated);
     snapshot = updated;
     selectedId = updated.next_id;
     editing = false;
@@ -884,6 +1021,7 @@ function updateProgress(step) {
     }),
     (updated) => {
       if (updated.next_id !== snapshot.next_id) coach = null;
+      expectRankChange(previous, updated);
       snapshot = updated;
       renderWorkspace();
       animateProgress(previous, updated, step.id);
@@ -917,7 +1055,10 @@ async function askCoach(step) {
   } catch (error) {
     if (error.status === 409) {
       conflict = true;
-      if (journalLoad === "stale") renderJournal();
+      if (journalLoad === "stale") {
+        renderJournal();
+        renderRank();
+      }
       const message = editing
         ? "The route changed. Load the latest route before asking the coach again. Your unsaved edits will be cleared."
         : "The route changed. Load the latest route before asking the coach again.";
