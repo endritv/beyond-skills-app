@@ -67,3 +67,14 @@
 - **Agent's role** The developer requested flows before implementation. The manager specified the return visit, migration and undo cases before assigning work.
 - **Commits** `6deabaa`, `3216a6c`, `6d1ec45`, `128631f`, `5b5b359`.
 - **Looking back** A concurrent edit could land between loading a route and loading its journal. Returning a revision from both reads lets the interface detect that case. A browser test now reproduces it.
+
+## D6. Require accounts before shared hosting
+
+- **When** Day 4
+- **Area** Access to developer profiles
+- **Context** The local roster lets anyone using the installation open a developer’s skill history.
+- **Options considered** Require sign-in for the demo, keep a single shared roster everywhere, or introduce accounts for the hosted service.
+- **Choice** Keep the demo on loopback. Plan sign-in and owner-scoped access as prerequisites for hosting.
+- **Why** Judges can run all five capabilities offline. A developer who returns to a hosted installation should see only their own profiles and progress.
+- **Agent's role** The manager documented four user journeys and the checks each implementation slice must pass. [Authentication plan](../docs/authentication-plan.md)
+- **Commits** Find this plan with `git log --grep='Decision: D6'`.

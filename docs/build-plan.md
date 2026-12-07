@@ -18,3 +18,7 @@ The challenge closes December 9 at 09:00 CET. The first milestone is a learning 
 - Desktop and phone layouts expose the same actions. Keyboard focus stays visible. Short motion acknowledges a selection or completion. Reduced-motion settings suppress decorative movement.
 
 The references informed the design brief. Roadmap.sh organizes learning around roles and skills. Premotio shows how movement can draw attention to a change. Switchyard's map, exercises and artwork belong to this project. [Roadmap.sh](https://roadmap.sh/) · [Premotio](https://premotio.com/)
+
+## After the local demo
+
+Require private accounts before opening a shared installation to learners. The proposed flows cover a second device, a shared computer and a session that expires during an exercise. [Hosted authentication plan](authentication-plan.md)
