@@ -93,15 +93,12 @@ async fn legacy_profiles_keep_their_completion_baseline_and_can_be_renamed() {
             .any(|step| step["id"] == 21 && step["done"] == true)
     );
     let journal = format!("{path}/journal");
-    assert_eq!(
-        request(&router, "GET", &journal, None).await,
-        (
-            StatusCode::OK,
-            json!({
-                "version": 8, "completed_ids": [21], "activity": []
-            })
-        )
-    );
+    let (status, journal_snapshot) = request(&router, "GET", &journal, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(journal_snapshot["version"], 8);
+    assert_eq!(journal_snapshot["completed_ids"], json!([21]));
+    assert_eq!(journal_snapshot["activity"], json!([]));
+    assert_eq!(journal_snapshot["rank"]["practice_points"], 4);
 
     let mut renamed = profile();
     renamed["name"] = json!("  Alex 🧩  ");
@@ -222,14 +219,11 @@ async fn journal_records_committed_changes_once_and_keeps_the_latest_thirty() {
             .iter()
             .all(|entry| entry["at"].as_str().is_some_and(|at| at.ends_with('Z')))
     );
-    assert_eq!(
-        request(&router, "GET", &format!("{other}/journal"), None)
-            .await
-            .1,
-        json!({
-            "version": 1, "completed_ids": [], "activity": []
-        })
-    );
+    let (_, other_journal) = request(&router, "GET", &format!("{other}/journal"), None).await;
+    assert_eq!(other_journal["version"], 1);
+    assert_eq!(other_journal["completed_ids"], json!([]));
+    assert_eq!(other_journal["activity"], json!([]));
+    assert_eq!(other_journal["rank"]["points"], 0);
 
     let skill = saved["next_id"].clone();
     let mut version = saved["version"].clone();
@@ -281,12 +275,130 @@ async fn an_activity_insert_failure_rolls_back_the_profile_write() {
         request(&router, "GET", &path, None).await,
         (StatusCode::OK, current)
     );
+    let (_, journal) = request(&router, "GET", &format!("{path}/journal"), None).await;
+    assert_eq!(journal["version"], 1);
+    assert_eq!(journal["completed_ids"], json!([]));
+    assert_eq!(journal["activity"], json!([]));
+    assert_eq!(journal["rank"]["points"], 0);
+}
+
+#[tokio::test]
+async fn journal_rank_meets_thresholds_and_compares_only_strictly_lower_peers() {
+    let directory = tempdir().unwrap();
+    let database = directory.path().join("switchyard.sqlite3");
+    let router = app(&database, coach("http://127.0.0.1:1")).unwrap();
+    let mut learner = profile();
+    learner["skills"] = json!([{"id": 75, "level": 2}]);
+    let (path, initial) = create(&router, learner.clone()).await;
+    let journal = format!("{path}/journal");
+    let progress = format!("{path}/progress");
+    let skill = &initial["next_id"];
+    let (status, done) = request(
+        &router,
+        "PUT",
+        &progress,
+        Some(json!({
+            "version": initial["version"], "skill_id": skill, "done": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, initial_rank) = request(&router, "GET", &journal, None).await;
     assert_eq!(
-        request(&router, "GET", &format!("{path}/journal"), None)
-            .await
-            .1,
+        initial_rank["rank"],
         json!({
-            "version": 1, "completed_ids": [], "activity": []
+            "tier": "Uncommon", "points": 6, "practice_points": 4, "skill_points": 2,
+            "next_tier": "Rare", "next_at": 15, "peer_count": 0, "ahead_percent": null
+        })
+    );
+
+    for (index, levels) in [
+        vec![],
+        vec![3, 2],
+        vec![3, 3],
+        vec![3, 3, 1],
+        vec![3, 3, 2],
+        vec![3, 3, 3],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut peer = profile();
+        peer["skills"] = Value::Array(
+            [75, 92, 14]
+                .into_iter()
+                .zip(levels)
+                .map(|(id, level)| json!({"id": id, "level": level}))
+                .collect(),
+        );
+        create(&router, peer).await;
+        let (_, comparison) = request(&router, "GET", &journal, None).await;
+        assert_eq!(comparison["rank"]["peer_count"], index + 1);
+        assert_eq!(
+            comparison["rank"]["ahead_percent"],
+            match index {
+                4 => json!(40),
+                5 => json!(33),
+                _ => Value::Null,
+            }
+        );
+    }
+
+    let mut other_goal = learner.clone();
+    other_goal["goal_id"] = json!("inventory-api");
+    let (status, replanned) = request(
+        &router,
+        "PUT",
+        &path,
+        Some(json!({
+            "version": done["version"], "profile": other_goal
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        replanned["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|step| step["id"] != *skill)
+    );
+    drop(router);
+
+    let router = app(&database, coach("http://127.0.0.1:1")).unwrap();
+    let (_, persisted) = request(&router, "GET", &journal, None).await;
+    assert_eq!(persisted["version"], replanned["version"]);
+    assert_eq!(persisted["completed_ids"], json!([skill]));
+    assert_eq!(persisted["rank"]["points"], 6);
+    assert_eq!(persisted["rank"]["ahead_percent"], 33);
+
+    let (status, returned) = request(
+        &router,
+        "PUT",
+        &path,
+        Some(json!({
+            "version": replanned["version"], "profile": learner
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, undone) = request(
+        &router,
+        "PUT",
+        &progress,
+        Some(json!({
+            "version": returned["version"], "skill_id": skill, "done": false
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, journal_snapshot) = request(&router, "GET", &journal, None).await;
+    assert_eq!(journal_snapshot["version"], undone["version"]);
+    assert_eq!(
+        journal_snapshot["rank"],
+        json!({
+            "tier": "Common", "points": 2, "practice_points": 0, "skill_points": 2,
+            "next_tier": "Uncommon", "next_at": 6, "peer_count": 6, "ahead_percent": 16
         })
     );
 }

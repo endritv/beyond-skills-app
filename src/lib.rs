@@ -1,5 +1,6 @@
 pub mod coach;
 pub mod planner;
+mod rank;
 mod store;
 
 use std::{collections::BTreeSet, path::Path, sync::Arc};

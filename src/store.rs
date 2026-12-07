@@ -9,7 +9,11 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{ApiError, planner::Profile};
+use crate::{
+    ApiError,
+    planner::Profile,
+    rank::{Rank, RankScore},
+};
 
 pub(crate) struct Record {
     pub id: String,
@@ -30,6 +34,7 @@ pub(crate) struct Journal {
     version: i64,
     completed_ids: BTreeSet<u32>,
     activity: Vec<Activity>,
+    rank: Rank,
 }
 
 #[derive(Serialize)]
@@ -154,6 +159,7 @@ impl Store {
         self.run(move |connection| {
             let transaction = connection.transaction()?;
             let record = load(&transaction, id)?;
+            let rank = rank(&transaction, &record)?;
             let activity = {
                 let mut query = transaction.prepare(
                     "SELECT at, event FROM profile_activity
@@ -174,6 +180,7 @@ impl Store {
                 version: record.version,
                 completed_ids: record.completed,
                 activity,
+                rank,
             })
         })
         .await
@@ -250,6 +257,19 @@ impl Store {
         .await
         .map_err(|_| ApiError::internal())?
     }
+}
+
+fn rank(connection: &Connection, record: &Record) -> Result<Rank, ApiError> {
+    let score = RankScore::new(record.completed.len(), &record.profile.skills);
+    let mut query = connection.prepare("SELECT profile, completed FROM profiles WHERE id <> ?1")?;
+    let mut rows = query.query([&record.id])?;
+    let mut peer_scores = Vec::new();
+    while let Some(row) = rows.next()? {
+        let profile: Profile = serde_json::from_str(&row.get::<_, String>(0)?)?;
+        let completed: BTreeSet<u32> = serde_json::from_str(&row.get::<_, String>(1)?)?;
+        peer_scores.push(RankScore::new(completed.len(), &profile.skills).points());
+    }
+    Ok(Rank::calculate(score, peer_scores))
 }
 
 fn skill_levels(profile: &Profile) -> BTreeMap<u32, u8> {
