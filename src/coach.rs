@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{env, time::Duration};
 
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_RESPONSE_BYTES: usize = 16 * 1024;
 
 #[derive(Clone)]
@@ -36,7 +36,7 @@ struct ModelAdvice {
 impl Coach {
     pub fn from_env() -> Self {
         let host = env::var("OLLAMA_HOST").unwrap_or_else(|_| "http://localhost:11434".into());
-        let model = env::var("OLLAMA_MODEL").unwrap_or_else(|_| "qwen2.5:0.5b".into());
+        let model = env::var("OLLAMA_MODEL").unwrap_or_else(|_| "qwen2.5:3b".into());
         Self::new(&host, model, REQUEST_TIMEOUT)
     }
 
@@ -117,10 +117,11 @@ impl Coach {
             },
         });
         let prompt = format!(
-            "Adapt the built-in exercise for this learner. Keep it scoped to the current skill and fit it into the practice minutes. \
-             Skill levels are 0 unrecorded, 1 familiar, 2 working, and 3 confident. Use the current skill level to decide how much scaffolding to give. \
-             Use years of experience to calibrate the difficulty, and build on a known skill only if it relates to this step. Give one concrete task and one observable success check. \
-             Write a short plain-text sentence for each field.\nLearner and step context: {context}"
+            "Design a new hands-on exercise for the current skill. Use the built-in exercise only as a learning objective. \
+             Pick a concrete example with a tiny input and an observable result. If the learner has a related skill, make it part of the task. \
+             Match the learner's level (0 new, 1 familiar, 2 working, 3 confident) and available practice minutes. \
+             In exercise, address the learner directly and give the action to take. In check, specify an expected output or behavior they can verify. \
+             Use one or two short sentences per field.\nLearner and step context: {context}"
         );
         let mut response = client
             .post(endpoint)

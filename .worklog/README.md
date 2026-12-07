@@ -5,7 +5,7 @@
 | Stack | Rust |
 | Interface | Browser and JSON API |
 | Coding agents | Codex with GPT-6.2 Astra managing four GPT-6.2 Sol workers on low reasoning |
-| LLM used in the agent feature | A local Ollama model, default qwen2.5:0.5b |
+| LLM used in the agent feature | Qwen2.5 3B through local Ollama |
 | Extensions | See the demo notes for the recorded flow. |
 
 ## D1. Ship a local Rust application
@@ -42,7 +42,7 @@
 - **Why** Local inference needs no API key and can run offline after setup. The model download adds a setup step.
 - **Agent's role** The coach worker owns model I/O. The manager verifies failure and success independently.
 - **Commits** See `git log --oneline --grep='Decision: D3'`.
-- **Looking back** A small local model keeps the demo portable. A larger model may produce better exercises.
+- **Looking back** The 0.5B model echoed the built-in task in a live test. With the revised prompt, 3B asked the learner to look up a missing product and compare the JSON response to their API contract. We chose 3B for the demo.
 
 ## D4. Make the learning route playable
 
