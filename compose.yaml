@@ -25,13 +25,13 @@ services:
       SWITCHYARD_DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
       SWITCHYARD_BIND: 0.0.0.0
       SWITCHYARD_PORT: 3000
-      SWITCHYARD_ORIGIN: ${SWITCHYARD_ORIGIN:-http://127.0.0.1:3001}
+      SWITCHYARD_ORIGIN: ${SWITCHYARD_ORIGIN:-http://127.0.0.1:3108}
       OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
-      - "127.0.0.1:${SWITCHYARD_HTTP_PORT:-3001}:3000"
+      - "127.0.0.1:${SWITCHYARD_HTTP_PORT:-3108}:3000"
     secrets: [postgres_password]
     read_only: true
     security_opt: ["no-new-privileges:true"]

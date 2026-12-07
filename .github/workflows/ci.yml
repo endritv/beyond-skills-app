@@ -44,9 +44,7 @@ jobs:
       - name: Verify container readiness, database permissions and restart
         run: |
           test "$(scripts/compose exec -T app id -u)" != 0
-          curl -fsS http://127.0.0.1:3001/api/auth/me | jq -e '.user == null'
-          curl -fsS http://127.0.0.1:3001/api/maps | jq -e '.maps | length >= 17'
+          curl -fsS http://127.0.0.1:3108/api/auth/me | jq -e '.user == null'
+          curl -fsS http://127.0.0.1:3108/api/maps | jq -e '.maps | length >= 23'
           test "$(scripts/compose exec -T db psql -U postgres -d switchyard -Atc "SELECT rolsuper FROM pg_roles WHERE rolname='switchyard'")" = f
-          scripts/compose restart db
-          scripts/compose up --detach --wait
-          curl -fsS http://127.0.0.1:3001/api/maps | jq -e '.maps | length >= 17'
+          SWITCHYARD_ORIGIN=http://127.0.0.1:3108 python3 tests/compose_restart.py
