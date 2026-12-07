@@ -1,22 +1,21 @@
 mod curriculum;
 
-use curriculum::{destinations, practice};
+use curriculum::{CatalogRows, Practice, default_practice};
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
 
 const FAMILIAR: u8 = 1;
 const WORKING: u8 = 2;
 const CONFIDENT: u8 = 3;
 
-// IDs from 1_000_000 are reserved for Switchyard's extensions to the starter graph.
-const RUST: u32 = 1_000_000;
-const AXUM: u32 = 1_000_001;
-
 #[derive(Debug, Serialize)]
 pub struct Catalog {
     pub skills: Vec<Skill>,
     pub goals: Vec<Goal>,
+    #[serde(skip)]
+    practices: BTreeMap<u32, Practice>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -26,16 +25,16 @@ pub struct Skill {
     pub parent_id: Option<u32>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Goal {
-    pub id: &'static str,
-    pub name: &'static str,
+    pub id: String,
+    pub name: String,
     pub category: GoalCategory,
-    pub description: &'static str,
-    pub targets: &'static [u32],
+    pub description: String,
+    pub targets: Vec<u32>,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 pub enum GoalCategory {
     Role,
     Project,
@@ -86,29 +85,40 @@ pub struct Step {
 
 impl Catalog {
     pub fn load() -> Result<Self, String> {
-        let mut skills: Vec<Skill> = serde_json::from_str(include_str!("../skills.json"))
-            .map_err(|error| format!("Invalid skill graph: {error}"))?;
-        skills.extend([
-            Skill {
-                id: RUST,
-                name: "Rust".into(),
-                parent_id: None,
-            },
-            Skill {
-                id: AXUM,
-                name: "Axum".into(),
-                parent_id: Some(RUST),
-            },
-        ]);
+        Self::from_rows(curriculum::embedded_catalog()?)
+    }
+
+    pub async fn from_postgres(pool: &PgPool) -> Result<Self, String> {
+        curriculum::database_catalog(pool).await
+    }
+
+    fn from_rows(rows: CatalogRows) -> Result<Self, String> {
+        if rows.skills.is_empty() || rows.goals.is_empty() {
+            return Err("Catalog needs skills and goals".into());
+        }
+        let mut practices = BTreeMap::new();
+        for practice in rows.practices {
+            let id = practice.skill_id;
+            if practice.minutes == 0 || practice.exercise.trim().is_empty() {
+                return Err(format!("Invalid practice for skill {id}"));
+            }
+            if practices.insert(id, practice).is_some() {
+                return Err(format!("Duplicate practice for skill {id}"));
+            }
+        }
         let catalog = Self {
-            skills,
-            goals: destinations(),
+            skills: rows.skills,
+            goals: rows.goals,
+            practices,
         };
         let skills = catalog.skill_index();
         if skills.len() != catalog.skills.len() {
             return Err("Duplicate skill ID in graph".into());
         }
         for skill in &catalog.skills {
+            if skill.id == 0 || skill.name.trim().is_empty() {
+                return Err(format!("Invalid skill {}", skill.id));
+            }
             let mut visited = BTreeSet::new();
             let mut current = Some(skill.id);
             while let Some(id) = current {
@@ -123,14 +133,27 @@ impl Catalog {
         }
         let mut goal_ids = BTreeSet::new();
         for goal in &catalog.goals {
-            if !goal_ids.insert(goal.id) {
+            if !goal_ids.insert(goal.id.as_str()) {
                 return Err(format!("Duplicate goal ID {}", goal.id));
             }
-            if goal.targets.is_empty() {
-                return Err(format!("Goal {} has no target skills", goal.id));
+            if goal.id.split('-').any(|part| {
+                part.is_empty()
+                    || !part
+                        .bytes()
+                        .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+            }) || goal.name.trim().is_empty()
+                || goal.description.trim().is_empty()
+                || goal.targets.is_empty()
+            {
+                return Err(format!("Invalid catalog goal {}", goal.id));
             }
             validate_ids(goal.targets.iter().copied(), &skills, "goal targets")?;
         }
+        validate_ids(
+            catalog.practices.keys().copied(),
+            &skills,
+            "skill practices",
+        )?;
         Ok(catalog)
     }
 
@@ -215,7 +238,11 @@ impl Catalog {
                 }
                 parent_id = parent_skill.parent_id;
             }
-            let (exercise, minutes) = practice(skill, required);
+            let (exercise, minutes) = self
+                .practices
+                .get(&id)
+                .map(|practice| (practice.exercise.clone(), practice.minutes))
+                .unwrap_or_else(|| default_practice(skill, required));
             steps.push(Step {
                 id,
                 name: skill.name.clone(),
@@ -304,8 +331,26 @@ mod tests {
             ("flutter-dart", vec![388, 186, 42]),
             ("kotlin-android", vec![388, 110, 124]),
             ("platform-engineer", vec![204, 13, 1183, 177, 88, 152]),
-            ("rust-web-api", vec![RUST, 221, 377, AXUM, 92, 277]),
+            (
+                "rust-web-api",
+                vec![1_000_000, 221, 377, 1_000_001, 92, 277],
+            ),
             ("quality-engineer", vec![386, 74, 414, 521, 1183]),
+            (
+                "backend-developer",
+                vec![75, 221, 377, 430, 92, 14, 386, 74],
+            ),
+            (
+                "full-stack-developer",
+                vec![7, 26, 9, 221, 377, 33, 49, 92, 14],
+            ),
+            ("data-analyst", vec![92, 75, 173, 315]),
+            ("data-engineer", vec![75, 92, 14, 13, 1183]),
+            (
+                "test-automation-engineer",
+                vec![7, 26, 386, 414, 452, 521, 1183],
+            ),
+            ("site-reliability-engineer", vec![204, 177, 13, 88, 386, 74]),
         ];
         assert_eq!(catalog.goals.len(), expected_routes.len());
         for (goal_id, expected) in expected_routes {
@@ -430,5 +475,86 @@ mod tests {
         assert!(steps.iter().any(|step| step.id == 386));
         assert!(steps.iter().any(|step| step.id == 521));
         assert!(!steps.iter().any(|step| step.id == 414));
+    }
+
+    #[tokio::test]
+    async fn hosted_catalog_seeds_once_and_loads_validated_database_rows() {
+        let Ok(database) = std::env::var("TEST_DATABASE_URL") else {
+            eprintln!("TEST_DATABASE_URL is unset; skipping PostgreSQL catalog exercise");
+            return;
+        };
+        let admin = PgPool::connect(&database).await.unwrap();
+        let schema = format!("catalog_test_{}", uuid::Uuid::new_v4().simple());
+        sqlx::QueryBuilder::new("CREATE SCHEMA ")
+            .push(&schema)
+            .build()
+            .execute(&admin)
+            .await
+            .unwrap();
+        let test_schema = schema.clone();
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .after_connect(move |connection, _| {
+                let test_schema = test_schema.clone();
+                Box::pin(async move {
+                    sqlx::query("SELECT set_config('search_path', $1, false)")
+                        .bind(test_schema)
+                        .execute(connection)
+                        .await?;
+                    Ok(())
+                })
+            })
+            .connect(&database)
+            .await
+            .unwrap();
+        sqlx::raw_sql(include_str!("../migrations/0004_catalog.sql"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (first, second) =
+            tokio::join!(Catalog::from_postgres(&pool), Catalog::from_postgres(&pool));
+        let first = serde_json::to_value(first.unwrap()).unwrap();
+        assert_eq!(first, serde_json::to_value(second.unwrap()).unwrap());
+        assert_eq!(
+            first,
+            serde_json::to_value(Catalog::load().unwrap()).unwrap()
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM catalog_seed_releases")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1
+        );
+
+        let edited_exercise = "Verify the SQL exercise loaded from PostgreSQL.";
+        sqlx::query("UPDATE catalog_practice SET exercise = $1 WHERE skill_id = 92")
+            .bind(edited_exercise)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let database_catalog = Catalog::from_postgres(&pool).await.unwrap();
+        let steps = database_catalog
+            .plan(&profile("data-analyst"), &BTreeSet::new())
+            .unwrap();
+        assert_eq!(steps[0].exercise, edited_exercise);
+
+        sqlx::query("UPDATE catalog_skills SET parent_id = id WHERE id = 7")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(
+            Catalog::from_postgres(&pool)
+                .await
+                .unwrap_err()
+                .contains("cycle")
+        );
+        pool.close().await;
+        sqlx::QueryBuilder::new("DROP SCHEMA ")
+            .push(&schema)
+            .push(" CASCADE")
+            .build()
+            .execute(&admin)
+            .await
+            .unwrap();
     }
 }

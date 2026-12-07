@@ -93,7 +93,7 @@ impl Coach {
             .goals
             .iter()
             .find(|goal| goal.id == profile.goal_id)
-            .map_or(profile.goal_id.as_str(), |goal| goal.name);
+            .map_or(profile.goal_id.as_str(), |goal| goal.name.as_str());
         let known_skills: Vec<_> = profile
             .skills
             .iter()
