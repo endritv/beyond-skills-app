@@ -1,4 +1,7 @@
+mod auth;
 pub mod coach;
+mod hosted;
+mod learning;
 pub mod planner;
 mod rank;
 mod store;
@@ -25,6 +28,8 @@ use crate::{
     store::{Journal, ProfileSummary, Record, Store},
 };
 
+pub use hosted::hosted_app;
+
 const MAX_JSON_BYTES: usize = 32 * 1024;
 
 #[derive(Clone)]
@@ -49,14 +54,21 @@ pub fn app(database: impl AsRef<Path>, coach: Coach) -> Result<Router, String> {
         .route("/profiles/{id}/journal", get(get_journal))
         .route("/profiles/{id}/progress", put(update_progress))
         .route("/profiles/{id}/coach", post(get_advice))
-        .fallback(|| async { ApiError::not_found("API route not found.") })
+        .with_state(state);
+
+    Ok(with_assets(api_defaults(api)))
+}
+
+fn api_defaults(api: Router) -> Router {
+    api.fallback(|| async { ApiError::not_found("API route not found.") })
         .method_not_allowed_fallback(|| async {
             ApiError(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed.".into())
         })
         .layer(DefaultBodyLimit::max(MAX_JSON_BYTES))
-        .with_state(state);
+}
 
-    Ok(Router::new()
+fn with_assets(api: Router) -> Router {
+    Router::new()
         .route(
             "/",
             get(|| async { Html(include_str!("../web/index.html")) }),
@@ -79,7 +91,25 @@ pub fn app(database: impl AsRef<Path>, coach: Coach) -> Result<Router, String> {
                 )
             }),
         )
-        .nest("/api", api))
+        .route(
+            "/account.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../web/account.js"),
+                )
+            }),
+        )
+        .route(
+            "/learning.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../web/learning.js"),
+                )
+            }),
+        )
+        .nest("/api", api)
 }
 
 async fn catalog(State(state): State<AppState>) -> Response {
@@ -126,14 +156,20 @@ async fn create_profile(
     State(state): State<AppState>,
     body: Result<Json<Profile>, JsonRejection>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let Json(mut profile) = body?;
-    profile.normalize_name().map_err(ApiError::bad_request)?;
-    let steps = state
-        .catalog
-        .plan(&profile, &BTreeSet::new())
-        .map_err(ApiError::bad_request)?;
+    let (profile, steps) = plan_new_profile(&state.catalog, body?.0)?;
     let record = state.store.create(profile).await?;
     Ok((StatusCode::CREATED, Json(Snapshot::new(&record, steps))))
+}
+
+fn plan_new_profile(
+    catalog: &Catalog,
+    mut profile: Profile,
+) -> Result<(Profile, Vec<Step>), ApiError> {
+    profile.normalize_name().map_err(ApiError::bad_request)?;
+    let steps = catalog
+        .plan(&profile, &BTreeSet::new())
+        .map_err(ApiError::bad_request)?;
+    Ok((profile, steps))
 }
 
 #[derive(Serialize)]
@@ -158,10 +194,7 @@ async fn get_profile(
     path: Result<RoutePath<String>, PathRejection>,
 ) -> Result<Json<Snapshot>, ApiError> {
     let record = state.store.get(profile_id(path)?).await?;
-    let steps = state
-        .catalog
-        .plan(&record.profile, &record.completed)
-        .map_err(|_| ApiError::internal())?;
+    let steps = plan_record(&state.catalog, &record)?;
     Ok(Json(Snapshot::new(&record, steps)))
 }
 
@@ -177,20 +210,25 @@ async fn update_profile(
         .update(
             profile_id(path)?,
             expected_version(update.version)?,
-            move |record| {
-                let mut profile = update.profile;
-                if profile.name.is_none() {
-                    profile.name.clone_from(&record.profile.name);
-                }
-                profile.normalize_name().map_err(ApiError::bad_request)?;
-                let steps = catalog
-                    .plan(&profile, &record.completed)
-                    .map_err(ApiError::bad_request)?;
-                record.profile = profile;
-                Ok(Json(Snapshot::new(record, steps)))
-            },
+            move |record| Ok(Json(apply_profile(&catalog, record, update.profile)?)),
         )
         .await
+}
+
+fn apply_profile(
+    catalog: &Catalog,
+    record: &mut Record,
+    mut profile: Profile,
+) -> Result<Snapshot, ApiError> {
+    if profile.name.is_none() {
+        profile.name.clone_from(&record.profile.name);
+    }
+    profile.normalize_name().map_err(ApiError::bad_request)?;
+    let steps = catalog
+        .plan(&profile, &record.completed)
+        .map_err(ApiError::bad_request)?;
+    record.profile = profile;
+    Ok(Snapshot::new(record, steps))
 }
 
 async fn update_progress(
@@ -205,24 +243,34 @@ async fn update_progress(
         .update(
             profile_id(path)?,
             expected_version(update.version)?,
-            move |record| {
-                let mut steps = catalog
-                    .plan(&record.profile, &record.completed)
-                    .map_err(|_| ApiError::internal())?;
-                let step = steps
-                    .iter_mut()
-                    .find(|step| step.id == update.skill_id)
-                    .ok_or_else(|| ApiError::bad_request("Skill is not on the current path."))?;
-                step.done = update.done;
-                if update.done {
-                    record.completed.insert(update.skill_id);
-                } else {
-                    record.completed.remove(&update.skill_id);
-                }
-                Ok(Json(Snapshot::new(record, steps)))
-            },
+            move |record| Ok(Json(apply_progress(&catalog, record, update)?)),
         )
         .await
+}
+
+fn plan_record(catalog: &Catalog, record: &Record) -> Result<Vec<Step>, ApiError> {
+    catalog
+        .plan(&record.profile, &record.completed)
+        .map_err(|_| ApiError::internal())
+}
+
+fn apply_progress(
+    catalog: &Catalog,
+    record: &mut Record,
+    update: ProgressUpdate,
+) -> Result<Snapshot, ApiError> {
+    let mut steps = plan_record(catalog, record)?;
+    let step = steps
+        .iter_mut()
+        .find(|step| step.id == update.skill_id)
+        .ok_or_else(|| ApiError::bad_request("Skill is not on the current path."))?;
+    step.done = update.done;
+    if update.done {
+        record.completed.insert(update.skill_id);
+    } else {
+        record.completed.remove(&update.skill_id);
+    }
+    Ok(Snapshot::new(record, steps))
 }
 
 async fn get_advice(
@@ -230,20 +278,25 @@ async fn get_advice(
     path: Result<RoutePath<String>, PathRejection>,
 ) -> Result<impl IntoResponse, ApiError> {
     let record = state.store.get(profile_id(path)?).await?;
-    let steps = state
-        .catalog
-        .plan(&record.profile, &record.completed)
-        .map_err(|_| ApiError::internal())?;
-    let next = steps
-        .iter()
-        .find(|step| !step.done)
-        .ok_or_else(|| ApiError::conflict("The path has no unfinished steps."))?;
     Ok(Json(
-        state
-            .coach
-            .advise(&state.catalog, &record.profile, next)
-            .await,
+        advise_record(&state.catalog, &state.coach, &record).await?,
     ))
+}
+
+async fn advise_record(
+    catalog: &Catalog,
+    coach: &Coach,
+    record: &Record,
+) -> Result<coach::Advice, ApiError> {
+    let next = next_step(catalog, record)?;
+    Ok(coach.advise(catalog, &record.profile, &next).await)
+}
+
+fn next_step(catalog: &Catalog, record: &Record) -> Result<Step, ApiError> {
+    plan_record(catalog, record)?
+        .into_iter()
+        .find(|step| !step.done)
+        .ok_or_else(|| ApiError::conflict("The path has no unfinished steps."))
 }
 
 fn profile_id(path: Result<RoutePath<String>, PathRejection>) -> Result<String, ApiError> {

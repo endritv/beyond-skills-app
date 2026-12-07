@@ -9,6 +9,12 @@ const ui = Object.fromEntries(
 let catalog;
 let skillNames;
 let skillsById;
+let hosted = false;
+let user;
+let accountUI;
+let accountGeneration = 0;
+let learning;
+let credentialContext;
 let profileId = readProfileID();
 let snapshot;
 let selectedId;
@@ -82,6 +88,8 @@ function setBusy(value) {
   ui["toggle-editor"].disabled = value || conflict;
   ui["open-developer-picker"].disabled = value;
   ui["new-developer"].disabled = value;
+  ui["open-map-directory"].disabled = value;
+  ui["sign-out"].disabled = value;
   renderRoster();
   for (const button of ui.workspace.querySelectorAll("[data-request]")) {
     button.disabled = value || conflict;
@@ -90,15 +98,26 @@ function setBusy(value) {
 
 async function request(path, method = "GET", payload) {
   const options = { method, headers: { Accept: "application/json" } };
+  const generation = accountGeneration;
+  if (method !== "GET") options.headers["X-Switchyard-Request"] = "1";
   if (payload !== undefined) {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(payload);
   }
   const response = await fetch("/api" + path, options);
   const data = await response.json().catch(() => null);
+  if (hosted && generation !== accountGeneration && !path.startsWith("/auth/") && path !== "/maps") {
+    const error = new Error("The active account changed.");
+    error.sessionExpired = true;
+    throw error;
+  }
   if (!response.ok || !data) {
     const error = new Error(data?.error || "Switchyard returned an unexpected response.");
     error.status = response.status;
+    if (response.status === 401 && hosted && user && generation === accountGeneration && !path.startsWith("/auth/")) {
+      expireAccount();
+      error.sessionExpired = true;
+    }
     throw error;
   }
   return data;
@@ -127,6 +146,13 @@ async function boot() {
     skillNames = new Map(catalog.skills.map((skill) => [skill.id, skill.name]));
     skillsById = new Map(catalog.skills.map((skill) => [skill.id, skill]));
     renderGoalOptions();
+    try {
+      const session = await request("/auth/me");
+      await setupHosted(session.user);
+      return;
+    } catch (error) {
+      if (error.status !== 404) throw error;
+    }
     ui["open-developer-picker"].hidden = false;
     refreshRoster();
     if (profileId) {
@@ -153,17 +179,165 @@ async function boot() {
   }
 }
 
+async function setupHosted(currentUser) {
+  hosted = true;
+  user = currentUser;
+  document.body.classList.add("hosted");
+  const { createAccountUI } = await import("/account.js");
+  accountUI = createAccountUI({
+    ui, catalog, skillNames, request, saveMap: chooseHostedMap,
+    signedIn: acceptAccount, openRoute: switchDeveloper, renderCredentials: paintCredentials,
+  });
+  ui["open-map-directory"].hidden = false;
+  ui["developer-picker-title"].textContent = "Saved routes";
+  ui["picker-scope"].textContent = "Routes saved to this account.";
+  ui["open-developer-picker"].textContent = "Saved routes";
+  ui["new-developer"].textContent = "Browse maps";
+  learning = import("/learning.js").catch(() => null);
+  showDirectory(false);
+  accountUI.refreshCounts();
+  if (!user) {
+    if (profileId) saveProfileID(null);
+    return;
+  }
+  refreshRoster();
+  if (profileId) {
+    try {
+      const loaded = await request(profilePath());
+      snapshot = loaded;
+      showRoute();
+      renderWorkspace();
+      refreshJournal();
+    } catch (error) {
+      if (!error.sessionExpired) {
+        saveProfileID(null);
+        if (error.status !== 404) notice("Could not reopen your last saved route. Choose a map below.");
+      }
+    }
+  }
+}
+
+function showDirectory(focus = true) {
+  ui["map-directory"].hidden = false;
+  ui.workspace.hidden = true;
+  ui["developer-rank"].hidden = true;
+  ui["route-credentials"].hidden = true;
+  renderDeveloperState();
+  accountUI.renderOwned(user, roster, rosterLoad);
+  if (focus) ui["map-directory-title"].focus();
+}
+
+function showRoute() {
+  if (!hosted) return;
+  ui["map-directory"].hidden = true;
+  ui.workspace.hidden = false;
+}
+
+function chooseHostedMap(goalId) {
+  if (!user) {
+    accountUI.showAccount(accountUI.goal(goalId), true);
+    return;
+  }
+  resetDeveloperView();
+  snapshot = undefined;
+  showRoute();
+  renderWorkspace();
+  openEditor();
+  ui.goal.value = goalId;
+  renderGoalPreview();
+  notice();
+  ui["setup-title"].focus();
+}
+
+function clearHostedAccount() {
+  accountGeneration++;
+  user = null;
+  snapshot = undefined;
+  draft = undefined;
+  roster = [];
+  rosterRequest++;
+  rosterLoad = "idle";
+  resetDeveloperView();
+  saveProfileID(null);
+  ui["developer-picker"].close();
+  ui["developer-roster"].replaceChildren();
+  ui["profile-form"].reset();
+  ui["skill-search"].value = "";
+  ui["skill-selections"].replaceChildren();
+  ui["skill-results"].replaceChildren();
+  ui["quest-detail"].replaceChildren();
+  ui["goal-preview"].replaceChildren();
+  ui["route-credentials"].replaceChildren();
+  credentialContext = undefined;
+  renderWorkspace();
+  showDirectory();
+}
+
+function expireAccount() {
+  const pendingGoal = !snapshot && editing && !ui.workspace.hidden ? ui.goal.value : undefined;
+  clearHostedAccount();
+  notice("Your session expired. Sign in to continue.", "Sign in again",
+    () => accountUI.showAccount(accountUI.goal(pendingGoal), false));
+}
+
+function acceptAccount(account, goalId) {
+  accountGeneration++;
+  user = account;
+  notice();
+  refreshRoster();
+  if (goalId) chooseHostedMap(goalId);
+  else showDirectory();
+}
+
+async function signOut() {
+  if (busy) return;
+  setBusy(true);
+  notice();
+  try {
+    await request("/auth/logout", "POST");
+    clearHostedAccount();
+    announce("Signed out.");
+  } catch (error) {
+    if (error.status === 401) clearHostedAccount();
+    else notice("Could not sign out. " + error.message, "Try again", signOut);
+  } finally {
+    setBusy(false);
+  }
+}
+
+function learningRequest(path, options = {}) {
+  return request(path.replace(/^\/api/, ""), options.method || "GET",
+    typeof options.body === "string" ? JSON.parse(options.body) : options.body);
+}
+
+async function paintCredentials(container, goalId, authenticated) {
+  const module = await learning;
+  if (module && container.isConnected) {
+    module.renderCredentials(container, goalId, { authenticated, fetchJson: learningRequest });
+  }
+}
+
+async function paintStation(container, step) {
+  const module = await learning;
+  if (!module || !container.isConnected || !snapshot) return;
+  const selfRatedLevel = snapshot.profile.skills.find(({ id }) => id === step.id)?.level ?? null;
+  module.renderSkillLearning(container, step.id, {
+    authenticated: Boolean(user), fetchJson: learningRequest, selfRatedLevel, practiceDone: step.done,
+  });
+}
+
 function openEditor() {
   draft = snapshot ? structuredClone(snapshot.profile) : freshProfile();
-  ui["developer-name"].value = snapshot ? developerName(snapshot) : "";
+  ui["developer-name"].value = snapshot ? developerName(snapshot) : user?.name || "";
   ui["developer-name"].setCustomValidity("");
   nameTouched = false;
   ui.goal.value = draft.goal_id;
   ui.years.value = draft.experience_years;
   ui["skill-search"].value = "";
   ui["build-route"].textContent = snapshot ? "Rebuild route" : "Build route";
-  ui["try-example"].hidden = Boolean(snapshot);
-  ui["cancel-new-developer"].hidden = Boolean(snapshot) || !profileId;
+  ui["try-example"].hidden = hosted || Boolean(snapshot);
+  ui["cancel-new-developer"].hidden = Boolean(snapshot) || (!hosted && !profileId);
+  ui["cancel-new-developer"].textContent = hosted ? "Back to maps" : "Cancel new developer";
   editing = true;
   renderGoalPreview();
   renderSelections();
@@ -176,9 +350,16 @@ function developerName(developer) {
 }
 
 function renderDeveloperState() {
-  ui["active-developer"].textContent = snapshot
+  ui["active-developer"].textContent = hosted ? user?.name || "Developer skill quests" : snapshot
     ? developerName(snapshot) || "Saved developer"
     : "New developer";
+  if (hosted) {
+    document.body.classList.toggle("signed-in", Boolean(user));
+    ui["open-map-directory"].hidden = !user || !ui["map-directory"].hidden;
+    ui["open-developer-picker"].hidden = !user;
+    ui["open-account"].hidden = Boolean(user);
+    ui["sign-out"].hidden = !user;
+  }
 }
 
 function renderGoalOptions() {
@@ -263,6 +444,7 @@ async function refreshRoster() {
   const requestID = ++rosterRequest;
   rosterLoad = "loading";
   renderRoster();
+  accountUI?.renderOwned(user, roster, rosterLoad);
   try {
     const result = await request("/profiles");
     if (rosterRequest !== requestID) return;
@@ -277,6 +459,7 @@ async function refreshRoster() {
     rosterLoad = "error";
   }
   renderRoster();
+  accountUI?.renderOwned(user, roster, rosterLoad);
 }
 
 function resetDeveloperView() {
@@ -302,12 +485,13 @@ async function switchDeveloper(id) {
     resetDeveloperView();
     snapshot = loaded;
     saveProfileID(loaded.id);
+    showRoute();
     renderWorkspace();
     refreshJournal();
     announce("Loaded " + (developerName(loaded) || "saved developer") + ".");
     ui["route-title"].focus();
   } catch (error) {
-    notice("Could not load the selected developer. " + error.message, "Try again", () => switchDeveloper(id));
+    if (!error.sessionExpired) notice("Could not load the selected route. " + error.message, "Try again", () => switchDeveloper(id));
   } finally {
     setBusy(false);
     if (!ui.notice.hidden) ui.recover.focus();
@@ -316,6 +500,10 @@ async function switchDeveloper(id) {
 
 function startDeveloper() {
   ui["developer-picker"].close();
+  if (hosted) {
+    showDirectory();
+    return;
+  }
   resetDeveloperView();
   snapshot = undefined;
   renderWorkspace();
@@ -603,6 +791,15 @@ function renderQuest(animate = false) {
       action("Back to map", () => document.getElementById("quest-" + step.id).focus(), "quiet", { class: "button button-quiet map-return" }),
     ),
   );
+  if (hosted) {
+    const evidence = el("div", { class: "station-evidence", "aria-label": "Station progress" },
+      el("div", {}, el("span", {}, step.done ? "Practice complete" : "Practice pending"),
+        el("progress", { value: step.done ? 1 : 0, max: 1, "aria-label": "Practice for " + step.name })),
+    );
+    const resources = el("div", { class: "station-learning" });
+    content.append(evidence, resources);
+    paintStation(resources, step);
+  }
   detail.replaceChildren(content);
   document.getElementById("progress-" + step.id).disabled = busy || conflict;
 }
@@ -645,6 +842,7 @@ function renderWorkspace() {
   renderNext();
   renderJournal();
   renderRank();
+  renderRouteCredentials();
   renderEditorState();
   ui["profile-summary"].replaceChildren();
   if (snapshot) {
@@ -658,6 +856,24 @@ function renderWorkspace() {
     }
     ui["profile-summary"].append(list);
   }
+}
+
+function renderRouteCredentials() {
+  if (!hosted) return;
+  const region = ui["route-credentials"];
+  const goalId = snapshot?.profile.goal_id;
+  region.hidden = !goalId || ui.workspace.hidden;
+  if (!goalId) {
+    region.replaceChildren();
+    credentialContext = undefined;
+    return;
+  }
+  const key = user.id + ":" + goalId;
+  if (credentialContext === key) return;
+  credentialContext = key;
+  const section = el("section", { class: "setup route-credentials" });
+  region.replaceChildren(section);
+  paintCredentials(section, goalId, true);
 }
 
 const rankMarks = {
@@ -736,11 +952,13 @@ function renderRank() {
   const peerCount = rank.peer_count;
   const missingPeers = Math.max(0, 5 - peerCount);
   const comparison = el("div", { id: "rank-comparison", class: "rank-comparison" },
-    el("p", { class: "rank-label" }, "Local comparison"),
+    el("p", { class: "rank-label" }, hosted ? "Your saved routes" : "Local comparison"),
     rank.ahead_percent === null
       ? el("strong", {}, missingPeers + (missingPeers === 1 ? " more profile needed for a comparison." : " more profiles needed for a comparison."))
-      : el("strong", {}, rank.ahead_percent + "% of other saved profiles have a lower rank score."),
-    el("p", {}, peerCount + (peerCount === 1 ? " other saved profile on this computer." : " other saved profiles on this computer.")),
+      : el("strong", {}, rank.ahead_percent + (hosted ? "% of your other saved routes have a lower rank score." : "% of other saved profiles have a lower rank score.")),
+    el("p", {}, peerCount + (hosted
+      ? (peerCount === 1 ? " other saved route in your account." : " other saved routes in your account.")
+      : (peerCount === 1 ? " other saved profile on this computer." : " other saved profiles on this computer."))),
     rank.ahead_percent === null ? "" : el("p", {}, "Ties count toward the group size."),
   );
   deck.dataset.tier = rank.tier.toLowerCase();
@@ -945,7 +1163,9 @@ async function mutation(work, onSuccess, button) {
   try {
     await onSuccess(await work());
   } catch (error) {
-    if (error.status === 409 && snapshot) {
+    if (error.sessionExpired) {
+      return;
+    } else if (error.status === 409 && snapshot) {
       conflict = true;
       if (journalLoad === "stale") {
         renderJournal();
@@ -982,7 +1202,7 @@ async function loadLatest() {
     announce("Latest route loaded.");
     ui["route-title"].focus();
   } catch (error) {
-    notice("Could not load the latest route. " + error.message, "Try again", loadLatest);
+    if (!error.sessionExpired) notice("Could not load the latest route. " + error.message, "Try again", loadLatest);
   } finally {
     setBusy(false);
   }
@@ -1004,6 +1224,7 @@ function saveRoute(profile, button) {
     if (previous) animateProgress(previous, updated);
     refreshJournal();
     refreshRoster();
+    accountUI?.refreshCounts();
     announce(previous ? "Route rebuilt." : "Route built.");
     if (!previous) saveProfileID(updated.id);
     ui["route-title"].focus();
@@ -1053,7 +1274,9 @@ async function askCoach(step) {
     renderNext();
     document.getElementById("coach-answer").focus();
   } catch (error) {
-    if (error.status === 409) {
+    if (error.sessionExpired) {
+      return;
+    } else if (error.status === 409) {
       conflict = true;
       if (journalLoad === "stale") {
         renderJournal();
@@ -1082,7 +1305,12 @@ ui["open-developer-picker"].addEventListener("click", () => {
 });
 ui["close-developer-picker"].addEventListener("click", () => ui["developer-picker"].close());
 ui["new-developer"].addEventListener("click", startDeveloper);
-ui["cancel-new-developer"].addEventListener("click", () => switchDeveloper(profileId));
+ui["cancel-new-developer"].addEventListener("click", () => hosted ? showDirectory() : switchDeveloper(profileId));
+ui["open-map-directory"].addEventListener("click", () => {
+  showDirectory();
+  accountUI.refreshCounts();
+});
+ui["sign-out"].addEventListener("click", signOut);
 ui["toggle-editor"].addEventListener("click", () => {
   if (editing) {
     editing = false;

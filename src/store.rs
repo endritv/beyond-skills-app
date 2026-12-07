@@ -15,6 +15,7 @@ use crate::{
     rank::{Rank, RankScore},
 };
 
+#[derive(Clone)]
 pub(crate) struct Record {
     pub id: String,
     pub version: i64,
@@ -24,29 +25,29 @@ pub(crate) struct Record {
 
 #[derive(Serialize)]
 pub(crate) struct ProfileSummary {
-    id: String,
-    name: String,
-    goal_id: String,
+    pub id: String,
+    pub name: String,
+    pub goal_id: String,
 }
 
 #[derive(Serialize)]
 pub(crate) struct Journal {
-    version: i64,
-    completed_ids: BTreeSet<u32>,
-    activity: Vec<Activity>,
-    rank: Rank,
+    pub version: i64,
+    pub completed_ids: BTreeSet<u32>,
+    pub activity: Vec<Activity>,
+    pub rank: Rank,
 }
 
 #[derive(Serialize)]
-struct Activity {
-    at: String,
+pub(crate) struct Activity {
+    pub at: String,
     #[serde(flatten)]
-    event: Event,
+    pub event: Event,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-enum Event {
+pub(crate) enum Event {
     Completed {
         skill_id: u32,
     },
@@ -112,11 +113,7 @@ impl Store {
                     "[]"
                 ],
             )?;
-            write_events(
-                &transaction,
-                &record.id,
-                level_changes(&BTreeMap::new(), &skill_levels(&record.profile)),
-            )?;
+            write_events(&transaction, &record.id, initial_events(&record.profile))?;
             transaction.commit()?;
             Ok(record)
         })
@@ -135,21 +132,9 @@ impl Store {
             while let Some(row) = rows.next()? {
                 let id: String = row.get(0)?;
                 let profile: Profile = serde_json::from_str(&row.get::<_, String>(1)?)?;
-                let name = profile.name.unwrap_or_else(|| {
-                    let prefix: String = id.chars().take(8).collect();
-                    format!("Developer {prefix}")
-                });
-                profiles.push(ProfileSummary {
-                    id,
-                    name,
-                    goal_id: profile.goal_id,
-                });
+                profiles.push(ProfileSummary::new(id, profile));
             }
-            profiles.sort_by(|left, right| {
-                left.name
-                    .cmp(&right.name)
-                    .then_with(|| left.id.cmp(&right.id))
-            });
+            ProfileSummary::sort(&mut profiles);
             Ok(profiles)
         })
         .await
@@ -202,9 +187,7 @@ impl Store {
                 ));
             }
 
-            let previous_goal = record.profile.goal_id.clone();
-            let previous_levels = skill_levels(&record.profile);
-            let previous_completed = record.completed.clone();
+            let previous = record.clone();
 
             record.version = record
                 .version
@@ -220,25 +203,7 @@ impl Store {
                     serde_json::to_string(&record.completed)?
                 ],
             )?;
-            let mut events = level_changes(&previous_levels, &skill_levels(&record.profile));
-            if previous_goal != record.profile.goal_id {
-                events.push(Event::GoalChanged {
-                    from_goal: previous_goal,
-                    to_goal: record.profile.goal_id.clone(),
-                });
-            }
-            events.extend(
-                record
-                    .completed
-                    .difference(&previous_completed)
-                    .map(|&skill_id| Event::Completed { skill_id }),
-            );
-            events.extend(
-                previous_completed
-                    .difference(&record.completed)
-                    .map(|&skill_id| Event::Reopened { skill_id }),
-            );
-            write_events(&transaction, &record.id, events)?;
+            write_events(&transaction, &record.id, update_events(&previous, &record))?;
             transaction.commit()?;
             Ok(result)
         })
@@ -257,6 +222,58 @@ impl Store {
         .await
         .map_err(|_| ApiError::internal())?
     }
+}
+
+impl ProfileSummary {
+    pub fn new(id: String, profile: Profile) -> Self {
+        let name = profile.name.unwrap_or_else(|| {
+            let prefix: String = id.chars().take(8).collect();
+            format!("Developer {prefix}")
+        });
+        Self {
+            id,
+            name,
+            goal_id: profile.goal_id,
+        }
+    }
+
+    pub fn sort(profiles: &mut [Self]) {
+        profiles.sort_by(|left, right| {
+            left.name
+                .cmp(&right.name)
+                .then_with(|| left.id.cmp(&right.id))
+        });
+    }
+}
+
+pub(crate) fn initial_events(profile: &Profile) -> Vec<Event> {
+    level_changes(&BTreeMap::new(), &skill_levels(profile))
+}
+
+pub(crate) fn update_events(before: &Record, after: &Record) -> Vec<Event> {
+    let mut events = level_changes(
+        &skill_levels(&before.profile),
+        &skill_levels(&after.profile),
+    );
+    if before.profile.goal_id != after.profile.goal_id {
+        events.push(Event::GoalChanged {
+            from_goal: before.profile.goal_id.clone(),
+            to_goal: after.profile.goal_id.clone(),
+        });
+    }
+    events.extend(
+        after
+            .completed
+            .difference(&before.completed)
+            .map(|&skill_id| Event::Completed { skill_id }),
+    );
+    events.extend(
+        before
+            .completed
+            .difference(&after.completed)
+            .map(|&skill_id| Event::Reopened { skill_id }),
+    );
+    events
 }
 
 fn rank(connection: &Connection, record: &Record) -> Result<Rank, ApiError> {

@@ -14,7 +14,12 @@
       <div class="wordmark"><span class="brand-mark" aria-hidden="true"><i></i></span>Switchyard</div>
       <div class="developer-nav">
         <span id="active-developer" class="site-label">Developer skill quests</span>
-        <button type="button" class="button button-small" id="open-developer-picker" aria-haspopup="dialog" hidden>Switch developer</button>
+        <div class="developer-actions">
+          <button type="button" class="button button-small" id="open-map-directory" hidden>Browse maps</button>
+          <button type="button" class="button button-small" id="open-account" hidden>Sign in</button>
+          <button type="button" class="button button-small" id="sign-out" hidden>Sign out</button>
+          <button type="button" class="button button-small" id="open-developer-picker" aria-haspopup="dialog" hidden>Switch developer</button>
+        </div>
       </div>
     </header>
     <main id="main" class="shell">
@@ -33,6 +38,35 @@
       <p id="announcement" class="sr-only" role="status"></p>
       <p id="rank-promotion-status" class="sr-only rank-toast" role="status"></p>
       <noscript><p>Turn on JavaScript to build and save a route.</p></noscript>
+      <section id="map-directory" class="map-directory" aria-labelledby="map-directory-title" hidden>
+        <header class="directory-head">
+          <h2 id="map-directory-title" tabindex="-1">Learning maps</h2>
+          <p>Browse a destination and see the working skills it asks for.</p>
+        </header>
+        <section id="owned-maps" class="owned-maps" aria-labelledby="owned-maps-title" hidden>
+          <h3 id="owned-maps-title">Your saved maps</h3>
+          <div id="owned-maps-content"></div>
+        </section>
+        <div class="map-filters">
+          <div class="field">
+            <label for="map-search">Find a map</label>
+            <input type="search" id="map-search" placeholder="Map or skill" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="map-category">Category</label>
+            <select id="map-category">
+              <option value="">All</option>
+              <option value="Role">Roles</option>
+              <option value="Project">Projects</option>
+              <option value="Stack">Stacks</option>
+            </select>
+          </div>
+        </div>
+        <p id="map-results-status" class="map-results-status" role="status"></p>
+        <button type="button" class="button button-quiet" id="clear-map-filters" hidden>Clear map filters</button>
+        <button type="button" class="button button-quiet" id="retry-map-counts" hidden>Retry learner counts</button>
+        <div id="map-directory-content"></div>
+      </section>
       <section id="developer-rank" class="rank-deck" aria-label="Developer rank" hidden></section>
       <div id="workspace" class="workspace" aria-busy="true">
         <section class="route" aria-labelledby="route-title">
@@ -91,6 +125,7 @@
               </fieldset>
             </form>
           </section>
+          <div id="route-credentials" hidden></div>
         </aside>
       </div>
     </main>
@@ -99,10 +134,44 @@
         <h2 id="developer-picker-title">Choose a developer</h2>
         <button type="button" id="close-developer-picker" class="button button-small">Close</button>
       </div>
-      <p class="picker-note">Profiles saved on this computer.</p>
+      <p class="picker-note" id="picker-scope">Profiles saved on this computer.</p>
       <p id="picker-draft-note" class="picker-note" hidden>Switching developers discards unsaved edits.</p>
       <div id="developer-roster"></div>
       <button type="button" id="new-developer" class="button button-main">New developer</button>
+    </dialog>
+    <dialog id="map-preview" class="developer-picker map-preview" aria-labelledby="map-preview-title">
+      <div class="picker-head">
+        <h2 id="map-preview-title"></h2>
+        <button type="button" class="button button-small" id="close-map-preview">Close</button>
+      </div>
+      <div id="map-preview-content"></div>
+      <button type="button" class="button button-main" id="save-map-choice">Save this map</button>
+    </dialog>
+    <dialog id="account-dialog" class="developer-picker" aria-labelledby="account-title">
+      <div class="picker-head">
+        <h2 id="account-title">Sign in</h2>
+        <button type="button" class="button button-small" id="close-account">Close</button>
+      </div>
+      <p id="account-goal-note" class="picker-note" hidden></p>
+      <form id="account-form">
+        <div class="field" id="account-name-field" hidden>
+          <label for="account-name">Display name</label>
+          <input id="account-name" autocomplete="name" maxlength="60">
+        </div>
+        <div class="field">
+          <label for="account-email">Email</label>
+          <input type="email" id="account-email" autocomplete="username" required>
+        </div>
+        <div class="field">
+          <label for="account-password">Password</label>
+          <input type="password" id="account-password" autocomplete="current-password" required>
+        </div>
+        <p id="account-error" class="account-error" role="alert" hidden></p>
+        <div class="form-actions">
+          <button type="submit" class="button button-main" id="account-submit">Sign in</button>
+          <button type="button" class="button button-quiet" id="account-mode">Create an account</button>
+        </div>
+      </form>
     </dialog>
   </body>
 </html>
