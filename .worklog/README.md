@@ -143,3 +143,9 @@
 - **Choice** Preview before saving. Keep the map and selected portrait through a failed request, and refresh the portrait in other tabs after a successful save.
 - **Why** A learner can check the character before committing and recover from an interruption without starting a route again.
 - **Commits** `git log --grep='Decision: D14'`
+
+## D15. Prioritize the next practice session
+
+- **Choice** Propose the route restoration fix and a visible next exercise before expanding the catalog. Pilot the coach on a missed check and verify both model and fallback exercises.
+- **Why** The review reproduced an outdated route response replacing a newer selection. The mobile walkthrough required over a screen of scrolling to reach the first practice control. [Evidence and proposed work](../docs/product-review.md)
+- **Commits** `git log --grep='Decision: D15'`

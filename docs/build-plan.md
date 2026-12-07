@@ -22,3 +22,5 @@ The references informed the design brief. Roadmap.sh organizes learning around r
 ## After the local demo
 
 The account edition implements registration, private maps and cross-device return with PostgreSQL. The release plan includes the verification checks and remaining submission action. [Account journeys](hosted-journeys.md) · [Proxify checklist](proxify-checklist.md)
+
+The [7 December product and engineering review](product-review.md) prioritizes the next changes against the submission deadline and gives an acceptance check for each.
