@@ -8,7 +8,7 @@ Switchyard links to primary documentation maintained by each language or project
 - MDN, skill 7. [Filter an array](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/filter)
 - React, skill 9. [Update arrays in state](https://react.dev/learn/updating-arrays-in-state)
 - Vue, skill 10. [Computed properties](https://vuejs.org/guide/essentials/computed.html)
-- Docker, skill 13. [Dockerfile overview](https://docs.docker.com/build/concepts/dockerfile/)
+- Docker, skill 13. [Port publishing and mapping](https://docs.docker.com/engine/network/port-publishing/)
 - PostgreSQL, skill 14. [Tutorial on transactions](https://www.postgresql.org/docs/current/tutorial-transactions.html)
 - MDN, skill 21. [Accessibility on the web](https://developer.mozilla.org/en-US/docs/Learn_web_development/Core/Accessibility)
 - MDN, skill 22. [CSS Grid layout fundamentals](https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Grid_layout/Basic_concepts)
@@ -56,6 +56,8 @@ Switchyard links to primary documentation maintained by each language or project
 - Playwright, skill 414. [Writing tests](https://playwright.dev/docs/writing-tests)
 - Jest, skill 452. [Getting started](https://jestjs.io/docs/getting-started)
 - Vite, skill 1159. [Getting started](https://vite.dev/guide/)
+
+SQL joins, HTTP responses, REST methods, JavaScript array filtering, Python CSV records and Docker port publishing each have a knowledge check and a follow-up practice exercise. A check result follows the learner across maps that share the station.
 
 ## Credential issuers
 

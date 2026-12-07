@@ -21,6 +21,12 @@ pub struct Advice {
     pub check: String,
 }
 
+pub(crate) struct CheckPractice {
+    pub topic: String,
+    pub exercise: String,
+    pub check: String,
+}
+
 #[derive(Deserialize)]
 struct ModelResponse {
     response: String,
@@ -65,14 +71,34 @@ impl Coach {
     }
 
     pub async fn advise(&self, catalog: &Catalog, profile: &Profile, step: &Step) -> Advice {
-        self.model_advice(catalog, profile, step).await.unwrap_or_else(|| Advice {
+        self.advise_for(catalog, profile, step, None).await
+    }
+
+    pub(crate) async fn advise_for(
+        &self,
+        catalog: &Catalog,
+        profile: &Profile,
+        step: &Step,
+        practice: Option<&CheckPractice>,
+    ) -> Advice {
+        if let Some(advice) = self.model_advice(catalog, profile, step, practice).await {
+            return advice;
+        }
+        if let Some(practice) = practice {
+            return Advice {
+                source: "fallback",
+                exercise: practice.exercise.clone(),
+                check: practice.check.clone(),
+            };
+        }
+        Advice {
             source: "fallback",
             exercise: step.exercise.clone(),
             check: format!(
                 "Run or demonstrate your {} exercise from scratch. Save an output, test result, or short recording that shows it works, and explain one choice you made.",
                 step.name
             ),
-        })
+        }
     }
 
     async fn model_advice(
@@ -80,6 +106,7 @@ impl Coach {
         catalog: &Catalog,
         profile: &Profile,
         step: &Step,
+        practice: Option<&CheckPractice>,
     ) -> Option<Advice> {
         let client = self.client.as_ref()?;
         let endpoint = self.endpoint.clone()?;
@@ -104,7 +131,7 @@ impl Coach {
             })
             .take(20)
             .collect();
-        let context = json!({
+        let mut context = json!({
             "destination": destination,
             "experience_years": profile.experience_years,
             "current_skill_level": current_level,
@@ -116,12 +143,22 @@ impl Coach {
                 "practice_minutes": step.minutes,
             },
         });
+        let focus = if let Some(practice) = practice {
+            context["check_practice"] = json!({
+                "topic": practice.topic,
+                "reference_exercise": practice.exercise,
+                "reference_success_check": practice.check,
+            });
+            " The learner missed a knowledge check on the practice topic. Use the mechanism and expected behavior in the reference practice, with different concrete inputs. Do not mention the quiz or its answer. For valid and invalid cases, name both input values and give the outcome for each. Keep exact HTTP statuses and field names from the reference success check. Avoid vague checks like 'works as expected'."
+        } else {
+            ""
+        };
         let prompt = format!(
             "Design a new hands-on exercise for the current skill. Use the built-in exercise only as a learning objective. \
              Pick a concrete example with a tiny input and an observable result. If the learner has a related skill, make it part of the task. \
              Match the learner's level (0 new, 1 familiar, 2 working, 3 confident) and available practice minutes. \
              In exercise, address the learner directly and give the action to take. In check, specify an expected output or behavior they can verify. \
-             Use one or two short sentences per field.\nLearner and step context: {context}"
+             Use one or two short sentences per field.{focus}\nLearner and step context: {context}"
         );
         let mut response = client
             .post(endpoint)
@@ -240,6 +277,39 @@ mod tests {
         assert_eq!(advice.source, "model");
         assert_eq!(advice.exercise, "Join customers and orders.");
         assert_eq!(advice.check, "The result has a row per order.");
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn missed_check_model_gets_curated_practice_without_quiz_data() {
+        let router = Router::new().route(
+            "/api/generate",
+            post(|Json(request): Json<Value>| async move {
+                let prompt = request["prompt"].as_str().unwrap();
+                let (_, context) = prompt.split_once("\nLearner and step context: ").unwrap();
+                let context: Value = serde_json::from_str(context).unwrap();
+                assert_eq!(context["check_practice"], json!({"topic":"Transaction rollback", "reference_exercise":"fallback exercise", "reference_success_check":"fallback check"}));
+                assert!(prompt.contains("learner missed a knowledge check"));
+                for private in ["Example Learner", "choices", "correct_choice", "explanation", "question_prompt"] {
+                    assert!(!prompt.contains(private));
+                }
+                Json(json!({"response": r#"{"exercise":"Start from a stock of six and abandon an edit to two.","check":"The stock is still six."}"#}))
+            }),
+        );
+        let (coach, server) = test_coach(router, Duration::from_secs(2)).await;
+        let (catalog, profile, step) = sample();
+        let practice = CheckPractice {
+            topic: "Transaction rollback".into(),
+            exercise: "fallback exercise".into(),
+            check: "fallback check".into(),
+        };
+        assert_eq!(
+            coach
+                .advise_for(&catalog, &profile, &step, Some(&practice))
+                .await
+                .source,
+            "model"
+        );
         server.abort();
     }
 

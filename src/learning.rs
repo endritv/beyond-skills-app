@@ -85,6 +85,32 @@ struct Evidence {
     passed: bool,
 }
 
+pub(crate) async fn missed_check_practice(
+    connection: &mut sqlx::PgConnection,
+    owner_id: Uuid,
+    skill_id: u32,
+) -> Result<Option<crate::coach::CheckPractice>, sqlx::Error> {
+    let practice = sqlx::query_as::<_, (String, String, String)>(
+        "SELECT p.topic, p.exercise, p.success_check
+         FROM learning_evidence e
+         JOIN learning_lessons l USING (skill_id)
+         JOIN learning_check_practice p USING (skill_id)
+         WHERE e.account_id = $1 AND e.skill_id = $2
+         AND e.attempts > 0 AND e.passed_at IS NULL AND l.question_prompt IS NOT NULL",
+    )
+    .bind(owner_id)
+    .bind(i64::from(skill_id))
+    .fetch_optional(connection)
+    .await?;
+    Ok(
+        practice.map(|(topic, exercise, check)| crate::coach::CheckPractice {
+            topic,
+            exercise,
+            check,
+        }),
+    )
+}
+
 impl From<(i64, bool)> for Evidence {
     fn from((attempts, passed): (i64, bool)) -> Self {
         Self { attempts, passed }

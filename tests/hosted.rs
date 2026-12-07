@@ -681,6 +681,115 @@ const STANDING: &str = "/api/maps/frontend-developer/standing";
 const CHARACTER: &str = "/api/character";
 
 #[tokio::test]
+async fn missed_coaching_uses_the_owned_station_and_persisted_unpassed_check() {
+    let Some((administrator, pool, schema)) = isolated_database().await else {
+        return;
+    };
+    let app = router(&pool).await;
+    let owner = authenticate(&app, "register", "coach-owner@example.invalid").await;
+    let other = authenticate(&app, "register", "coach-other@example.invalid").await;
+    let (path, initial) = save_profile(&app, &owner, profile("inventory-api")).await;
+    let (other_path, _) = save_profile(&app, &other, profile("inventory-api")).await;
+    assert_ne!(initial["next_id"], 430);
+    let coach = format!("{path}/coach");
+    let missed = format!("{coach}?skill_id=430");
+    let learning = "/api/learning/skills/430";
+    let attempt = format!("{learning}/attempt");
+
+    for (url, expected) in [
+        (missed.clone(), StatusCode::CONFLICT),
+        (format!("{coach}?skill_id=0"), StatusCode::BAD_REQUEST),
+        (
+            format!("{coach}?skill_id=430&skill_id=430"),
+            StatusCode::BAD_REQUEST,
+        ),
+        (format!("{coach}?skill_id=21"), StatusCode::NOT_FOUND),
+    ] {
+        let (status, _, error) = request(&app, Method::POST, &url, Some(&owner), None).await;
+        assert_eq!(status, expected);
+        assert!(error["error"].is_string());
+    }
+    let (status, _, legacy) = request(&app, Method::POST, &coach, Some(&owner), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(legacy["exercise"], initial["steps"][0]["exercise"]);
+
+    let (status, _, grade) = request(
+        &app,
+        Method::POST,
+        &attempt,
+        Some(&owner),
+        Some(json!({"choice":1})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(grade["correct"], false);
+    assert_eq!(
+        request(&app, Method::POST, &missed, Some(&other), None)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        request(
+            &app,
+            Method::POST,
+            &format!("{other_path}/coach?skill_id=430"),
+            Some(&other),
+            None
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+
+    let (status, _, practice) = request(&app, Method::POST, &missed, Some(&owner), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(practice["source"], "fallback");
+    for term in ["FastAPI", "valid JSON request", "quantity -1"] {
+        assert!(practice["exercise"].as_str().unwrap().contains(term));
+    }
+    assert!(practice["check"].as_str().unwrap().contains("HTTP 422"));
+    assert_eq!(
+        request(&app, Method::GET, &path, Some(&owner), None)
+            .await
+            .2,
+        initial
+    );
+    assert_eq!(
+        request(&app, Method::GET, learning, Some(&owner), None)
+            .await
+            .2["evidence"],
+        grade["evidence"]
+    );
+
+    let (status, _, grade) = request(
+        &app,
+        Method::POST,
+        &attempt,
+        Some(&owner),
+        Some(json!({"choice":0})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(grade["correct"], true);
+    assert_eq!(
+        request(&app, Method::POST, &missed, Some(&owner), None)
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+
+    let without_practice: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM learning_lessons l LEFT JOIN learning_check_practice p USING (skill_id) WHERE l.question_prompt IS NOT NULL AND p.skill_id IS NULL").fetch_one(&pool).await.unwrap();
+    assert_eq!(
+        without_practice, 0,
+        "every published knowledge check has a curated exercise"
+    );
+
+    drop(app);
+    close_database(administrator, pool, &schema).await;
+}
+
+#[tokio::test]
 async fn character_rank_tracks_exact_boundaries_in_both_directions_and_after_undo() {
     let Some((administrator, pool, schema)) = isolated_database().await else {
         return;

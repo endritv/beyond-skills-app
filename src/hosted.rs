@@ -1,6 +1,7 @@
 mod character;
 mod coach_limit;
 mod standings;
+mod starting_skills;
 
 use std::{
     collections::{BTreeSet, HashMap},
@@ -10,15 +11,15 @@ use std::{
 use axum::{
     Json, Router,
     extract::{
-        FromRef, Path, State,
-        rejection::{JsonRejection, PathRejection},
+        FromRef, Path, Query, State,
+        rejection::{JsonRejection, PathRejection, QueryRejection},
     },
     http::{HeaderValue, StatusCode, header},
     middleware,
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool, types::Json as PgJson};
 use uuid::Uuid;
 
@@ -69,6 +70,10 @@ pub async fn hosted_app(
         .route("/maps", get(maps))
         .route("/profiles", get(list_profiles).post(create_profile))
         .route("/profiles/{id}", get(get_profile).put(update_profile))
+        .route(
+            "/profiles/{id}/starting-skills",
+            post(starting_skills::preview),
+        )
         .route("/profiles/{id}/journal", get(get_journal))
         .route("/profiles/{id}/progress", put(update_progress))
         .route("/profiles/{id}/coach", post(get_advice))
@@ -311,22 +316,53 @@ async fn get_advice(
     State(state): State<HostedState>,
     owner: User,
     path: ProfilePath,
+    context: Result<Query<CoachContext>, QueryRejection>,
 ) -> Result<Json<Advice>, ApiError> {
-    let record = read_profile(
-        &mut *state.pool.acquire().await?,
-        owned_profile_id(path)?,
-        owner.id,
-        false,
-    )
-    .await?;
-    let step = next_step(&state.catalog, &record)?;
+    let Query(context) = context
+        .map_err(|_| ApiError::bad_request("Coach skill_id must be a positive skill ID."))?;
+    let id = owned_profile_id(path)?;
+    let (record, step, practice) = if let Some(skill_id) = context.skill_id {
+        if skill_id == 0 {
+            return Err(ApiError::bad_request(
+                "Coach skill_id must be a positive skill ID.",
+            ));
+        }
+        let mut transaction = state.pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *transaction)
+            .await?;
+        let record = read_profile(&mut transaction, id, owner.id, false).await?;
+        let step = plan_record(&state.catalog, &record)?
+            .into_iter()
+            .find(|step| step.id == skill_id)
+            .ok_or_else(|| ApiError::not_found("Skill is not on the current path."))?;
+        let practice = learning::missed_check_practice(&mut transaction, owner.id, skill_id)
+            .await?
+            .ok_or_else(|| {
+                ApiError::conflict(
+                    "Miss the station’s knowledge check before requesting this practice.",
+                )
+            })?;
+        transaction.commit().await?;
+        (record, step, Some(practice))
+    } else {
+        let record = read_profile(&mut *state.pool.acquire().await?, id, owner.id, false).await?;
+        let step = next_step(&state.catalog, &record)?;
+        (record, step, None)
+    };
     let _permit = state.coach_limit.acquire(owner.id)?;
     Ok(Json(
         state
             .coach
-            .advise(&state.catalog, &record.profile, &step)
+            .advise_for(&state.catalog, &record.profile, &step, practice.as_ref())
             .await,
     ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CoachContext {
+    skill_id: Option<u32>,
 }
 
 type ProfilePath = Result<Path<String>, PathRejection>;

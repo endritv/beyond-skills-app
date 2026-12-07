@@ -106,6 +106,185 @@ async fn verify_catalog_materials(app: &Router, pool: &PgPool) {
 }
 
 #[tokio::test]
+async fn six_core_checks_grade_and_follow_the_account_across_maps() {
+    let Ok(database) = std::env::var("TEST_DATABASE_URL") else {
+        eprintln!("TEST_DATABASE_URL is unset; skipping PostgreSQL core checks exercise");
+        return;
+    };
+    let pool = PgPool::connect(&database).await.unwrap();
+    let app = hosted_app(
+        pool.clone(),
+        Coach::new("http://127.0.0.1:1", "test".into(), Duration::from_secs(1)),
+        ORIGIN.into(),
+    )
+    .await
+    .unwrap();
+    let (owner_id, owner) = register(&app).await;
+    let (other_id, other) = register(&app).await;
+    let mut routes = Vec::new();
+    for goal in [
+        "inventory-api",
+        "go-service",
+        "backend-developer",
+        "python-data-stack",
+        "frontend-developer",
+        "node-express",
+    ] {
+        let created = send(
+            &app,
+            "POST",
+            "/api/profiles",
+            Some(&owner),
+            json!({
+                "goal_id": goal, "experience_years": 0, "skills": [],
+                "added": [], "excluded": []
+            }),
+        )
+        .await;
+        assert_eq!(created.0, StatusCode::CREATED, "{goal}: {}", created.2);
+        routes.push(created.2);
+    }
+    for (id, correct, source) in [
+        (7, 1, "Array/filter"),
+        (13, 2, "port-publishing"),
+        (75, 0, "library/csv.html"),
+        (92, 1, "tutorial-join.html"),
+        (221, 2, "HTTP/Guides/Overview"),
+        (377, 0, "HTTP/Reference/Methods"),
+    ] {
+        let skill_path = format!("/api/learning/skills/{id}");
+        let attempt_path = format!("{skill_path}/attempt");
+        let shared_routes: Vec<_> = routes
+            .iter()
+            .filter(|route| {
+                route["steps"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|step| step["id"] == id)
+            })
+            .collect();
+        assert!(shared_routes.len() >= 2, "Expected skill {id} on two maps");
+
+        let preview = send(&app, "GET", &skill_path, Some(&owner), Value::Null)
+            .await
+            .2;
+        let question = preview["lesson"]["question"].as_object().unwrap();
+        assert_eq!(question.len(), 2, "A seed leaked private grading metadata");
+        assert_eq!(question["choices"].as_array().unwrap().len(), 3);
+        assert!(
+            preview["lesson"]["resource"]["url"]
+                .as_str()
+                .unwrap()
+                .contains(source)
+        );
+
+        let wrong = send(
+            &app,
+            "POST",
+            &attempt_path,
+            Some(&owner),
+            json!({ "choice": (correct + 1) % 3 }),
+        )
+        .await;
+        assert_eq!(wrong.0, StatusCode::OK, "{}", wrong.2);
+        assert_eq!(wrong.2["correct"], false);
+        assert_eq!(
+            wrong.2["evidence"],
+            json!({ "attempts": 1, "passed": false })
+        );
+        let right = send(
+            &app,
+            "POST",
+            &attempt_path,
+            Some(&owner),
+            json!({ "choice": correct }),
+        )
+        .await;
+        assert_eq!(right.0, StatusCode::OK, "{}", right.2);
+        assert_eq!(right.2["correct"], true);
+        assert_eq!(
+            right.2["evidence"],
+            json!({ "attempts": 2, "passed": true })
+        );
+
+        for route in shared_routes {
+            let route_id = route["id"].as_str().unwrap();
+            let reopened = send(
+                &app,
+                "GET",
+                &format!("/api/profiles/{route_id}"),
+                Some(&owner),
+                Value::Null,
+            )
+            .await;
+            assert_eq!(reopened.0, StatusCode::OK);
+            let station = reopened.2["steps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|step| step["id"] == id)
+                .unwrap();
+            assert_eq!(
+                station["done"], false,
+                "Passing a check must not complete practice"
+            );
+            let existing = send(&app, "GET", &skill_path, Some(&owner), Value::Null)
+                .await
+                .2;
+            assert_eq!(
+                existing["evidence"],
+                json!({ "attempts": 2, "passed": true })
+            );
+        }
+        let isolated = send(&app, "GET", &skill_path, Some(&other), Value::Null)
+            .await
+            .2;
+        assert_eq!(
+            isolated["evidence"],
+            json!({ "attempts": 0, "passed": false })
+        );
+        let has_practice: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM learning_check_practice WHERE skill_id = $1)",
+        )
+        .bind(i64::from(id))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(has_practice, "Missing follow-up practice for skill {id}");
+    }
+
+    let resource_only = send(
+        &app,
+        "GET",
+        "/api/learning/skills/22",
+        Some(&owner),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(resource_only.0, StatusCode::OK);
+    assert!(resource_only.2["lesson"]["resource"]["title"].is_string());
+    assert!(resource_only.2["lesson"]["question"].is_null());
+    assert!(resource_only.2["evidence"].is_null());
+    let absent_check = send(
+        &app,
+        "POST",
+        "/api/learning/skills/22/attempt",
+        Some(&owner),
+        json!({"choice": 0}),
+    )
+    .await;
+    assert_eq!(absent_check.0, StatusCode::NOT_FOUND);
+
+    sqlx::query("DELETE FROM accounts WHERE id IN ($1, $2)")
+        .bind(owner_id)
+        .bind(other_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
 async fn hosted_learning_is_graded_persisted_and_account_scoped() {
     let Ok(database) = std::env::var("TEST_DATABASE_URL") else {
         eprintln!("TEST_DATABASE_URL is unset; skipping PostgreSQL learning exercise");
