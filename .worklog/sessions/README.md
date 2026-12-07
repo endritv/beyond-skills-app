@@ -1,0 +1,21 @@
+# Agent sessions
+
+Each JSONL file is an extract from a Codex session on this project. Each line records a model selection, message occurrence, tool call, handoff or task boundary with its original UTC timestamp. The manager coordinated four workers. The interface worker returned for a second pass when the developer requested a vintage game map.
+
+The exporter reads a session supplied by the operator and emits a small set of fields. Tool arguments, results, message bodies, machine paths, account and thread IDs, and encrypted records stay out of the public log. The manager's file ends at the export time during integration. A future export can use `python3 scripts/export_sessions.py INPUT` and redirect its output to a file for review.
+
+## Selected exchanges
+
+The following excerpts add the engineering context behind the event logs. They come from messages in the chat. Short excerpts omit unrelated parts of each message.
+
+| Speaker | Excerpt |
+|---|---|
+| Developer | “You will be the mangager of these agents and be responsible to divide and split their work also test and verify their work and make decisions for them as well” |
+| Planner | “Explicit targets/additions require working (2); ancestors require familiar (1) unless also a target/addition.” |
+| Service | “Concurrency test now uses two independently opened SQLite connections against the same database before reopening both, and verifies a profile update at the pre-progress version conflicts.” |
+| Manager to coach | “Review found coach reloads the planner catalog via global OnceLock.” |
+| Coach | “Coach now accepts the app’s &Catalog first, removes the global load, and tests PostgreSQL context with SQL experience at level 3.” |
+| Manager | “The first live model call worked, but it largely repeated the built-in exercise.” |
+| Developer | “I need a gamefied version so it can be interactive on FE and useful with a proper UX” |
+
+The decision log links those choices to the implementation. The original private sessions stay on the developer's computer.
