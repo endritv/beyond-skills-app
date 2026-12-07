@@ -678,6 +678,268 @@ async fn hosted_accounts_own_their_profiles_and_public_counts_follow_distinct_ac
 }
 
 const STANDING: &str = "/api/maps/frontend-developer/standing";
+const CHARACTER: &str = "/api/character";
+
+#[tokio::test]
+async fn veteran_uniform_tracks_rank_promotion_and_undo() {
+    let Some((administrator, pool, schema)) = isolated_database().await else {
+        return;
+    };
+    let app = router(&pool).await;
+    let owner = authenticate(&app, "register", "veteran@example.invalid").await;
+    let (route, initial) = create_profile(&app, &owner).await;
+    let steps = initial["steps"].as_array().unwrap();
+    let catalog = request(&app, Method::GET, "/api/catalog", None, None)
+        .await
+        .2;
+    let known_ids: Vec<_> = catalog["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|skill| &skill["id"])
+        .filter(|id| steps.iter().all(|step| &step["id"] != *id))
+        .take(25)
+        .collect();
+    let with_skill_points = |points: usize| {
+        let mut input = profile("frontend-developer");
+        input["skills"] = json!(
+            known_ids
+                .iter()
+                .take(points.div_ceil(3))
+                .enumerate()
+                .map(|(index, id)| json!({"id": id, "level": (points - index * 3).min(3)}))
+                .collect::<Vec<_>>()
+        );
+        input
+    };
+
+    let (status, _, mut current) = request(
+        &app,
+        Method::PUT,
+        &route,
+        Some(&owner),
+        Some(json!({
+            "version": initial["version"], "profile": with_skill_points(26)
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let skill = &initial["next_id"];
+    let progress = format!("{route}/progress");
+    for (done, points, tier, veteran) in [(true, 30, "Epic", true), (false, 26, "Rare", false)] {
+        let (status, _, snapshot) = request(
+            &app,
+            Method::PUT,
+            &progress,
+            Some(&owner),
+            Some(json!({
+                "version": current["version"], "skill_id": skill, "done": done
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let rank = &request(&app, Method::GET, CHARACTER, Some(&owner), None)
+            .await
+            .2["rank"];
+        assert_eq!(rank["points"], points);
+        assert_eq!(rank["tier"], tier);
+        assert_eq!(rank["veteran_uniform"], veteran);
+        current = snapshot;
+    }
+
+    for (points, tier, veteran) in [
+        (29, "Rare", false),
+        (50, "Legendary", true),
+        (75, "Mythic", true),
+    ] {
+        let (status, _, snapshot) = request(
+            &app,
+            Method::PUT,
+            &route,
+            Some(&owner),
+            Some(json!({
+                "version": current["version"], "profile": with_skill_points(points)
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let rank = &request(&app, Method::GET, CHARACTER, Some(&owner), None)
+            .await
+            .2["rank"];
+        assert_eq!(rank["points"], points);
+        assert_eq!(rank["tier"], tier);
+        assert_eq!(rank["veteran_uniform"], veteran);
+        current = snapshot;
+    }
+
+    drop(app);
+    close_database(administrator, pool, &schema).await;
+}
+
+#[tokio::test]
+async fn hosted_character_selection_is_private_and_reflects_the_best_route() {
+    let Some((administrator, pool, schema)) = isolated_database().await else {
+        return;
+    };
+    let app = router(&pool).await;
+    assert_eq!(
+        request(&app, Method::GET, CHARACTER, None, None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        request(
+            &app,
+            Method::PUT,
+            CHARACTER,
+            None,
+            Some(json!({"character_id":"archivist-male"}))
+        )
+        .await
+        .0,
+        StatusCode::UNAUTHORIZED
+    );
+    let owner = authenticate(&app, "register", "character@example.invalid").await;
+    let other = authenticate(&app, "register", "other-character@example.invalid").await;
+
+    let (status, headers, unselected) =
+        request(&app, Method::GET, CHARACTER, Some(&owner), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert!(unselected["selected_id"].is_null());
+    let common = json!({"tier":"Common", "points":0, "next_tier":"Uncommon", "next_at":6, "veteran_uniform":false});
+    assert_eq!(unselected["rank"], common);
+    let mut expected = Vec::new();
+    for (slug, archetype) in [
+        ("cartographer", "Cartographer"),
+        ("mechanist", "Mechanist"),
+        ("signal-keeper", "Signal Keeper"),
+        ("archivist", "Archivist"),
+    ] {
+        for variant in ["Male", "Female"] {
+            let id = format!("{slug}-{}", variant.to_ascii_lowercase());
+            expected.push(json!({"id": id, "archetype": archetype, "variant": variant, "portrait": format!("/characters/{id}.webp"), "veteran_portrait":format!("/characters/{id}-veteran.webp")}));
+        }
+    }
+    assert_eq!(unselected["choices"], json!(expected));
+
+    let selection = json!({"character_id": "signal-keeper-female"});
+    let (status, _, chosen) =
+        request(&app, Method::PUT, CHARACTER, Some(&owner), Some(selection)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(chosen["selected_id"], "signal-keeper-female");
+    assert_eq!(chosen["rank"], common);
+    assert_eq!(
+        request(
+            &app,
+            Method::PUT,
+            CHARACTER,
+            Some(&owner),
+            Some(json!({"character_id":"pilot"}))
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        request(&app, Method::GET, CHARACTER, Some(&owner), None)
+            .await
+            .2,
+        chosen
+    );
+
+    let (_, _, me) = request(&app, Method::GET, "/api/auth/me", Some(&owner), None).await;
+    let expected_owner = me["user"]["id"].as_str().unwrap();
+    for (method, body) in [
+        (Method::GET, None),
+        (Method::PUT, Some(json!({"character_id":"archivist-male"}))),
+    ] {
+        let (status, _, error) = request_as(
+            &app,
+            method,
+            CHARACTER,
+            Some(&other),
+            Some(expected_owner),
+            body,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(error["code"], "account_changed");
+    }
+    assert_eq!(
+        request(&app, Method::GET, CHARACTER, Some(&other), None)
+            .await
+            .2,
+        unselected
+    );
+    save_profile(&app, &other, scored_profile(&[3, 3, 3])).await;
+    let (_, _, still_chosen) = request(&app, Method::GET, CHARACTER, Some(&owner), None).await;
+    assert_eq!(still_chosen, chosen);
+
+    let (route, snapshot) = save_profile(&app, &owner, scored_profile(&[2])).await;
+    let mut lower = scored_profile(&[1]);
+    lower["goal_id"] = json!("inventory-api");
+    save_profile(&app, &owner, lower).await;
+    assert_eq!(
+        request(&app, Method::GET, CHARACTER, Some(&owner), None)
+            .await
+            .2["rank"]["points"],
+        2
+    );
+    let progress =
+        json!({"version": snapshot["version"], "skill_id": snapshot["next_id"], "done": true});
+    assert_eq!(
+        request(
+            &app,
+            Method::PUT,
+            &format!("{route}/progress"),
+            Some(&owner),
+            Some(progress)
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    let promoted = json!({"tier":"Uncommon", "points":6, "next_tier":"Rare", "next_at":15, "veteran_uniform":false});
+    let (_, _, current) = request(&app, Method::GET, CHARACTER, Some(&owner), None).await;
+    assert_eq!(current["rank"], promoted);
+
+    let second_device = authenticate(&app, "login", "character@example.invalid").await;
+    assert_eq!(
+        request(&app, Method::GET, CHARACTER, Some(&second_device), None)
+            .await
+            .2,
+        current
+    );
+    let (status, _, changed) = request_as(
+        &app,
+        Method::PUT,
+        CHARACTER,
+        Some(&second_device),
+        Some(expected_owner),
+        Some(json!({"character_id":"archivist-male"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(changed["selected_id"], "archivist-male");
+    assert_eq!(changed["rank"], promoted);
+    assert_eq!(
+        request(&app, Method::GET, CHARACTER, Some(&owner), None)
+            .await
+            .2,
+        changed
+    );
+
+    drop(app);
+    let reopened = router(&pool).await;
+    assert_eq!(
+        request(&reopened, Method::GET, CHARACTER, Some(&owner), None)
+            .await
+            .2,
+        changed
+    );
+    drop(reopened);
+    close_database(administrator, pool, &schema).await;
+}
 
 async fn participate(app: &Router, cookie: &str, participating: bool) -> (StatusCode, Value) {
     let (status, _, body) = request(

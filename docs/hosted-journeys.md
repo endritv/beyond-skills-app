@@ -52,4 +52,4 @@ For a signed-in developer, `GET /api/maps/{goal_id}/standing` reads map comparis
 
 After registration, pick a Cartographer, Mechanist, Signal Keeper or Archivist. Each has two portraits, one man and one woman. Confirm the portrait to continue to the map you were saving. Returning accounts without a character get the same choice. A developer can change their portrait later and keep all their progress.
 
-The character belongs to the account. Its uniform carries the rank of the developer’s highest-scoring saved route. A new account starts at Common. Opening a different route keeps the character’s account rank visible alongside the route’s own skills and progress. Switching accounts also switches characters.
+The character belongs to the account. Its uniform carries the rank of the developer’s highest-scoring saved route. A new account starts at Common. At Epic the character earns a veteran uniform. Legendary adds a crown insignia and Mythic adds a sunburst. Opening a different route keeps the character’s account rank visible alongside the route’s own skills and progress. Switching accounts also switches characters.

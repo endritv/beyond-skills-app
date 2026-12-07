@@ -1,3 +1,4 @@
+mod character;
 mod coach_limit;
 mod standings;
 
@@ -72,6 +73,7 @@ pub async fn hosted_app(
         .route("/profiles/{id}/progress", put(update_progress))
         .route("/profiles/{id}/coach", post(get_advice))
         .merge(standings::routes())
+        .merge(character::routes())
         .with_state(HostedState {
             pool: pool.clone(),
             catalog,
