@@ -117,3 +117,11 @@
 - **Why** Saving several routes cannot multiply a vote. Developers can leave the comparison without losing practice. The display names the cohort and handles tied scores explicitly.
 - **Commits** `git log --grep='Decision: D10'`
 - **Looking back** Five profiles from one account would have produced a misleading comparison. The PostgreSQL and browser tests now include a second profile for one participant, a tied score and a learner who leaves the last route on a map.
+
+## D11. Authenticate a change of developer
+
+- **When** Day 4
+- **Context** Switching developers looked like choosing another named route. A legacy profile could also appear under a fragment of its internal ID.
+- **Choice** Switch accounts through password sign-in. Display the name registered to the signed-in account and keep its route picker separate. Block writes from a tab that still shows the previous account.
+- **Why** A route selection can change what someone is learning. Only a successful sign-in should change whose progress they can access.
+- **Commits** `git log --grep='Decision: D11'`

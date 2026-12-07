@@ -14,6 +14,8 @@ A developer picks a destination, records the skills they bring, and gets an orde
 
 The browser sends JSON requests and remembers the last selected profile ID locally. The account edition authorizes requests with an HttpOnly session cookie and owner-scoped queries. The offline edition uses a trusted loopback roster. See the [account and map contract](hosted-journeys.md).
 
+Signing in through **Switch developer** uses the existing login endpoint and rotates the current browser session after authentication succeeds. Signed-in browser writes identify the account shown on screen so a stale tab cannot save changes under a replacement session. The session cookie establishes ownership. The offline preview exposes its optional account-edition link through `GET /api/account-site` as `{url}`, with null when the operator has configured no destination.
+
 - `GET /api/catalog` returns `{skills:[{id,name,parent_id}],goals:[{id,name}]}`.
 - `POST /api/profiles` takes a profile and returns a snapshot. `GET /api/profiles/{id}` returns that snapshot.
 - `PUT /api/profiles/{id}` takes `{version,profile}`. `PUT /api/profiles/{id}/progress` takes `{version,skill_id,done}`. Both return the updated snapshot.
