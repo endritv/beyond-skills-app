@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Build a developer learning route from the skills you already have.">
+    <title>Switchyard · Developer learning planner</title>
+    <link rel="stylesheet" href="/style.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <header class="site-header shell">
+      <div class="wordmark"><span class="brand-mark" aria-hidden="true"><i></i></span>Switchyard</div>
+      <span class="site-label">Developer learning planner</span>
+    </header>
+    <main id="main" class="shell">
+      <section class="hero" aria-labelledby="page-title">
+        <div class="hero-text">
+          <h1 id="page-title">Plan what to<br>learn next.</h1>
+          <p>Pick a developer goal. Build a practice route from the skills you already have.</p>
+        </div>
+        <div class="hero-map" aria-hidden="true">
+          <div class="map-track track-main"></div>
+          <div class="map-track track-high"></div>
+          <div class="map-track track-low"></div>
+          <div class="map-station station-left"></div>
+          <div class="map-station station-center"></div>
+          <div class="map-station station-right"></div>
+          <div class="map-station station-high"></div>
+          <div class="map-station station-low"></div>
+          <span class="map-label map-origin">Your skills</span>
+          <span class="map-label map-destination">Your goal</span>
+        </div>
+      </section>
+
+      <div id="notice" class="notice" hidden>
+        <p id="notice-text" role="alert"></p>
+        <button type="button" class="button button-quiet" id="recover" hidden></button>
+      </div>
+      <p id="announcement" class="sr-only" role="status"></p>
+      <noscript><p>Turn on JavaScript to build and save a route.</p></noscript>
+      <div id="workspace" class="workspace" aria-busy="true">
+        <section class="route" aria-labelledby="route-title">
+          <header class="section-head">
+            <h2 id="route-title" tabindex="-1">Your route</h2>
+            <p id="route-summary"></p>
+            <a class="setup-link" href="#setup-title" id="setup-link" hidden>Go to starting point</a>
+          </header>
+          <div id="route-progress"></div>
+          <div id="route-content"><p class="empty">Loading the skill catalog…</p></div>
+          <div id="route-changes"></div>
+        </section>
+
+        <aside class="sidebar" aria-label="Route controls">
+          <section id="next-panel" class="next-panel" aria-labelledby="next-title" hidden>
+            <p class="next-label">Next practice</p>
+            <div id="next-content"></div>
+          </section>
+          <section id="setup" class="setup" aria-labelledby="setup-title" hidden>
+            <header class="setup-head">
+              <h2 id="setup-title" tabindex="-1">Starting point</h2>
+              <button type="button" id="toggle-editor" class="button button-quiet" aria-expanded="false" aria-controls="profile-form" hidden>Edit starting point</button>
+            </header>
+            <div id="profile-summary" hidden></div>
+            <form id="profile-form">
+              <fieldset id="profile-fields">
+                <div class="field">
+                  <label for="goal">Destination</label>
+                  <select id="goal" required></select>
+                </div>
+                <div class="field">
+                  <label for="years">Years of experience</label>
+                  <input id="years" type="number" min="0" max="255" step="1" required inputmode="numeric">
+                </div>
+                <div id="skill-selections"></div>
+                <div class="field search-field">
+                  <label for="skill-search">Search skills</label>
+                  <input id="skill-search" type="search" autocomplete="off" aria-controls="skill-results" placeholder="Find a skill by name">
+                  <div id="skill-results"></div>
+                </div>
+                <div class="form-actions">
+                  <button class="button button-main" type="submit" id="build-route">Build route</button>
+                  <button class="button button-quiet" type="button" id="try-example">Try example</button>
+                </div>
+              </fieldset>
+            </form>
+          </section>
+        </aside>
+      </div>
+    </main>
+  </body>
+</html>

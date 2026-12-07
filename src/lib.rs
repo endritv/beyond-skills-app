@@ -1,0 +1,298 @@
+pub mod coach;
+pub mod planner;
+mod store;
+
+use std::{collections::BTreeSet, path::Path, sync::Arc};
+
+use axum::{
+    Json, Router,
+    extract::{
+        DefaultBodyLimit, Path as RoutePath, State,
+        rejection::{JsonRejection, PathRejection},
+    },
+    http::{StatusCode, header},
+    response::{Html, IntoResponse, Response},
+    routing::{get, post, put},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use uuid::Uuid;
+
+use crate::{
+    coach::Coach,
+    planner::{Catalog, Profile, Step},
+    store::{Record, Store},
+};
+
+const MAX_JSON_BYTES: usize = 32 * 1024;
+
+#[derive(Clone)]
+struct AppState {
+    catalog: Arc<Catalog>,
+    store: Store,
+    coach: Arc<Coach>,
+}
+
+pub fn app(database: impl AsRef<Path>, coach: Coach) -> Result<Router, String> {
+    let state = AppState {
+        catalog: Arc::new(Catalog::load()?),
+        store: Store::open(database.as_ref())
+            .map_err(|error| format!("Could not open SQLite: {error}"))?,
+        coach: Arc::new(coach),
+    };
+
+    let api = Router::new()
+        .route("/catalog", get(catalog))
+        .route("/profiles", post(create_profile))
+        .route("/profiles/{id}", get(get_profile).put(update_profile))
+        .route("/profiles/{id}/progress", put(update_progress))
+        .route("/profiles/{id}/coach", post(get_advice))
+        .fallback(|| async { ApiError::not_found("API route not found.") })
+        .method_not_allowed_fallback(|| async {
+            ApiError(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed.".into())
+        })
+        .layer(DefaultBodyLimit::max(MAX_JSON_BYTES))
+        .with_state(state);
+
+    Ok(Router::new()
+        .route(
+            "/",
+            get(|| async { Html(include_str!("../web/index.html")) }),
+        )
+        .route(
+            "/app.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../web/app.js"),
+                )
+            }),
+        )
+        .route(
+            "/style.css",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+                    include_str!("../web/style.css"),
+                )
+            }),
+        )
+        .nest("/api", api))
+}
+
+async fn catalog(State(state): State<AppState>) -> Response {
+    Json(&*state.catalog).into_response()
+}
+
+#[derive(Serialize)]
+struct Snapshot {
+    id: String,
+    version: i64,
+    profile: Profile,
+    steps: Vec<Step>,
+    next_id: Option<u32>,
+}
+
+impl Snapshot {
+    fn new(record: &Record, steps: Vec<Step>) -> Self {
+        Self {
+            id: record.id.clone(),
+            version: record.version,
+            profile: record.profile.clone(),
+            next_id: steps.iter().find(|step| !step.done).map(|step| step.id),
+            steps,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProfileUpdate {
+    version: i64,
+    profile: Profile,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProgressUpdate {
+    version: i64,
+    skill_id: u32,
+    done: bool,
+}
+
+async fn create_profile(
+    State(state): State<AppState>,
+    body: Result<Json<Profile>, JsonRejection>,
+) -> Result<impl IntoResponse, ApiError> {
+    let Json(profile) = body?;
+    let steps = state
+        .catalog
+        .plan(&profile, &BTreeSet::new())
+        .map_err(ApiError::bad_request)?;
+    let record = state.store.create(profile).await?;
+    Ok((StatusCode::CREATED, Json(Snapshot::new(&record, steps))))
+}
+
+async fn get_profile(
+    State(state): State<AppState>,
+    path: Result<RoutePath<String>, PathRejection>,
+) -> Result<Json<Snapshot>, ApiError> {
+    let record = state.store.get(profile_id(path)?).await?;
+    let steps = state
+        .catalog
+        .plan(&record.profile, &record.completed)
+        .map_err(|_| ApiError::internal())?;
+    Ok(Json(Snapshot::new(&record, steps)))
+}
+
+async fn update_profile(
+    State(state): State<AppState>,
+    path: Result<RoutePath<String>, PathRejection>,
+    body: Result<Json<ProfileUpdate>, JsonRejection>,
+) -> Result<Json<Snapshot>, ApiError> {
+    let Json(update) = body?;
+    let catalog = state.catalog;
+    state
+        .store
+        .update(
+            profile_id(path)?,
+            expected_version(update.version)?,
+            move |record| {
+                let steps = catalog
+                    .plan(&update.profile, &record.completed)
+                    .map_err(ApiError::bad_request)?;
+                record.profile = update.profile;
+                Ok(Json(Snapshot::new(record, steps)))
+            },
+        )
+        .await
+}
+
+async fn update_progress(
+    State(state): State<AppState>,
+    path: Result<RoutePath<String>, PathRejection>,
+    body: Result<Json<ProgressUpdate>, JsonRejection>,
+) -> Result<Json<Snapshot>, ApiError> {
+    let Json(update) = body?;
+    let catalog = state.catalog;
+    state
+        .store
+        .update(
+            profile_id(path)?,
+            expected_version(update.version)?,
+            move |record| {
+                let mut steps = catalog
+                    .plan(&record.profile, &record.completed)
+                    .map_err(|_| ApiError::internal())?;
+                let step = steps
+                    .iter_mut()
+                    .find(|step| step.id == update.skill_id)
+                    .ok_or_else(|| ApiError::bad_request("Skill is not on the current path."))?;
+                step.done = update.done;
+                if update.done {
+                    record.completed.insert(update.skill_id);
+                } else {
+                    record.completed.remove(&update.skill_id);
+                }
+                Ok(Json(Snapshot::new(record, steps)))
+            },
+        )
+        .await
+}
+
+async fn get_advice(
+    State(state): State<AppState>,
+    path: Result<RoutePath<String>, PathRejection>,
+) -> Result<impl IntoResponse, ApiError> {
+    let record = state.store.get(profile_id(path)?).await?;
+    let steps = state
+        .catalog
+        .plan(&record.profile, &record.completed)
+        .map_err(|_| ApiError::internal())?;
+    let next = steps
+        .iter()
+        .find(|step| !step.done)
+        .ok_or_else(|| ApiError::conflict("The path has no unfinished steps."))?;
+    Ok(Json(
+        state
+            .coach
+            .advise(&state.catalog, &record.profile, next)
+            .await,
+    ))
+}
+
+fn profile_id(path: Result<RoutePath<String>, PathRejection>) -> Result<String, ApiError> {
+    let RoutePath(input) = path.map_err(|_| ApiError::bad_request("Invalid profile ID."))?;
+    Uuid::parse_str(&input)
+        .ok()
+        .filter(|id| id.to_string() == input)
+        .map(|_| input)
+        .ok_or_else(|| ApiError::not_found("Profile not found."))
+}
+
+fn expected_version(version: i64) -> Result<i64, ApiError> {
+    if version < 1 {
+        return Err(ApiError::bad_request("Version must be positive."));
+    }
+    Ok(version)
+}
+
+struct ApiError(StatusCode, String);
+
+impl ApiError {
+    fn bad_request(message: impl Into<String>) -> Self {
+        Self(StatusCode::BAD_REQUEST, message.into())
+    }
+
+    fn not_found(message: &str) -> Self {
+        Self(StatusCode::NOT_FOUND, message.into())
+    }
+
+    fn conflict(message: &str) -> Self {
+        Self(StatusCode::CONFLICT, message.into())
+    }
+
+    fn internal() -> Self {
+        Self(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not load or save the profile.".into(),
+        )
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (self.0, Json(json!({"error": self.1}))).into_response()
+    }
+}
+
+impl From<JsonRejection> for ApiError {
+    fn from(rejection: JsonRejection) -> Self {
+        let (status, message) = match rejection.status() {
+            StatusCode::PAYLOAD_TOO_LARGE => {
+                (StatusCode::PAYLOAD_TOO_LARGE, "Request exceeds 32 KiB.")
+            }
+            StatusCode::UNSUPPORTED_MEDIA_TYPE => (
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "Send an application/json request body.",
+            ),
+            _ => (
+                StatusCode::BAD_REQUEST,
+                "Request body does not match the expected JSON shape.",
+            ),
+        };
+        Self(status, message.into())
+    }
+}
+
+impl From<rusqlite::Error> for ApiError {
+    fn from(_: rusqlite::Error) -> Self {
+        Self::internal()
+    }
+}
+
+impl From<serde_json::Error> for ApiError {
+    fn from(_: serde_json::Error) -> Self {
+        Self::internal()
+    }
+}
