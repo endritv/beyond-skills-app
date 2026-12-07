@@ -2,6 +2,7 @@
 
 const storageKey = "switchyard.profile";
 const accountChangeKey = "switchyard.account-change";
+const onboardingGoalKey = "switchyard.character-pending-map";
 const levels = ["Familiar", "Working", "Confident"];
 const ui = Object.fromEntries(
   Array.from(document.querySelectorAll("[id]"), (element) => [element.id, element]),
@@ -13,6 +14,7 @@ let skillsById;
 let hosted = false;
 let user;
 let accountUI;
+let characterUI;
 let accountGeneration = 0;
 let learning;
 let credentialContext;
@@ -107,7 +109,9 @@ function setBusy(value) {
   ui["new-developer"].disabled = value;
   ui["open-map-directory"].disabled = value;
   ui["switch-developer-account"].disabled = value;
+  ui["open-character-picker"].disabled = value;
   ui["sign-out"].disabled = value;
+  characterUI?.setAccountBusy(value);
   renderRoster();
   for (const button of ui.workspace.querySelectorAll("[data-request]")) {
     button.disabled = value || conflict;
@@ -121,7 +125,7 @@ async function request(path, method = "GET", payload) {
     options.headers["X-Switchyard-Request"] = "1";
   }
   if (hosted && user && (path === "/auth/logout" || path.startsWith("/profiles") ||
-      path.startsWith("/learning/") || path.startsWith("/maps/"))) {
+      path.startsWith("/learning/") || path.startsWith("/maps/") || path === "/character")) {
     options.headers["X-Switchyard-Account"] = user.id;
   }
   if (payload !== undefined) {
@@ -224,25 +228,47 @@ async function setupHosted(currentUser) {
   hosted = true;
   user = currentUser;
   document.body.classList.add("hosted");
-  const { createAccountUI } = await import("/account.js");
+  const [{ createAccountUI }, { createCharacterUI }] = await Promise.all([
+    import("/account.js"),
+    import("/character.js"),
+  ]);
   accountUI = createAccountUI({
     ui, catalog, skillNames, request, saveMap: chooseHostedMap,
     signedIn: acceptAccount, openRoute: switchDeveloper, renderCredentials: paintCredentials,
   });
+  characterUI = createCharacterUI({
+    ui, request, signOut, announce,
+    switchDeveloper: () => accountUI.showAccount(undefined, false, true),
+  });
+  characterUI.setAccountBusy(busy);
   ui["open-map-directory"].hidden = false;
   ui["developer-picker-title"].textContent = "Saved routes";
   ui["picker-scope"].textContent = "Routes saved to this account.";
   ui["open-developer-picker"].textContent = "Saved routes";
   ui["developer-name-label"].textContent = "Route name";
+  ui["developer-rank"].setAttribute("aria-label", "Route rank");
   ui["new-developer"].textContent = "Browse maps";
   learning = import("/learning.js").catch(() => null);
   showDirectory(false);
   accountUI.refreshCounts();
   if (!user) {
     if (profileId) saveProfileID(null);
+    savePendingOnboardingGoal(null);
     return;
   }
   refreshRoster();
+  requireCharacterContinuation(readPendingOnboardingGoal());
+}
+
+function requireCharacterContinuation(goalId) {
+  if (goalId) savePendingOnboardingGoal(goalId);
+  characterUI.requireCharacter(() => {
+    if (goalId) chooseHostedMap(goalId);
+    else restoreHostedRoute();
+  });
+}
+
+async function restoreHostedRoute() {
   if (profileId) {
     try {
       const loaded = await request(profilePath());
@@ -256,6 +282,28 @@ async function setupHosted(currentUser) {
         if (error.status !== 404) notice("Could not reopen your last saved route. Choose a map below.");
       }
     }
+  }
+}
+
+function readPendingOnboardingGoal() {
+  try {
+    const pending = JSON.parse(sessionStorage.getItem(onboardingGoalKey));
+    if (pending?.accountChange === localStorage.getItem(accountChangeKey) &&
+        accountUI.goal(pending.goalId)) return pending.goalId;
+    sessionStorage.removeItem(onboardingGoalKey);
+  } catch {
+    // The next map remains available from the directory without browser storage.
+  }
+}
+
+function savePendingOnboardingGoal(goalId) {
+  try {
+    if (!goalId) sessionStorage.removeItem(onboardingGoalKey);
+    else sessionStorage.setItem(onboardingGoalKey, JSON.stringify({
+      goalId, accountChange: localStorage.getItem(accountChangeKey),
+    }));
+  } catch {
+    // The current tab can still continue to its map.
   }
 }
 
@@ -280,6 +328,11 @@ function chooseHostedMap(goalId) {
     accountUI.showAccount(accountUI.goal(goalId), true);
     return;
   }
+  if (!characterUI.available()) {
+    requireCharacterContinuation(goalId);
+    return;
+  }
+  savePendingOnboardingGoal(null);
   resetDeveloperView();
   snapshot = undefined;
   showRoute();
@@ -303,6 +356,8 @@ function clearHostedAccount(account = null, keepStoredProfile = false) {
   if (keepStoredProfile) profileId = null;
   else saveProfileID(null);
   accountUI.resetSession();
+  characterUI.reset();
+  savePendingOnboardingGoal(null);
   ui["developer-picker"].close();
   ui["developer-roster"].replaceChildren();
   ui["profile-form"].reset();
@@ -331,6 +386,7 @@ async function recoverAccountSession() {
       notice();
       showDirectory();
       refreshRoster();
+      requireCharacterContinuation();
     } else {
       if (previousProfile && readProfileID() === previousProfile) saveProfileID(null);
       notice("Your session expired. Sign in to continue.", "Sign in again",
@@ -348,8 +404,7 @@ function acceptAccount(account, goalId) {
   notifyAccountChange();
   notice();
   refreshRoster();
-  if (goalId) chooseHostedMap(goalId);
-  else showDirectory();
+  requireCharacterContinuation(goalId);
 }
 
 async function signOut() {
@@ -575,6 +630,11 @@ function resetDeveloperView() {
 
 async function switchDeveloper(id) {
   if (busy) return;
+  if (hosted && !characterUI.available()) {
+    ui["developer-picker"].close();
+    characterUI.requireCharacter(() => switchDeveloper(id));
+    return;
+  }
   setBusy(true);
   ui["developer-picker"].close();
   notice();
@@ -1039,7 +1099,7 @@ function renderRank() {
   const identity = el("div", { class: "rank-identity" },
     medal,
     el("div", {},
-      el("p", { class: "rank-label" }, "Developer rank"),
+      el("p", { class: "rank-label" }, hosted ? "Route rank" : "Developer rank"),
       el("h2", { id: "rank-tier", tabindex: "-1" }, rank.tier),
     ),
   );
@@ -1273,6 +1333,7 @@ async function refreshJournal() {
   renderJournal();
   renderRank();
   refreshStanding();
+  characterUI?.refresh();
   let promotion;
   try {
     const result = await request(profilePath(id) + "/journal");

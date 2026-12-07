@@ -14,6 +14,8 @@ const databaseUrl = process.env.TEST_DATABASE_URL;
 const inventory = "Inventory API";
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const count = (page) => page.locator('[data-goal="inventory-api"] .map-count');
+const characterPicker = (page) => page.locator("#character-picker");
+const portrait = (page, name) => page.locator("#character-avatar").and(page.getByRole("img", { name, exact: true }));
 
 async function startHosted(t) {
   if (baseUrl) return baseUrl;
@@ -61,11 +63,23 @@ async function startMap(page, name = inventory, target = "PostgreSQL") {
   await button(page, "Save this map").tap();
 }
 
-async function register(page, account) {
+async function selectCharacter(page, id) {
+  const picker = characterPicker(page);
+  await picker.waitFor();
+  const option = picker.locator(`input[value="${id}"]`);
+  await option.focus();
+  await option.press("Space");
+  assert.equal(await option.isChecked(), true);
+  await button(picker, "Confirm character").tap();
+  await picker.waitFor({ state: "hidden" });
+}
+
+async function register(page, account, character = "cartographer-male") {
   await page.getByLabel("Display name").fill(account.name);
   await page.getByLabel("Email").fill(account.email);
   await page.getByLabel("Password").fill(account.password);
   await button(page, "Create account").tap();
+  await selectCharacter(page, character);
   await page.getByRole("heading", { name: "Starting point", exact: true }).waitFor();
 }
 
@@ -396,7 +410,7 @@ test("switching developer accounts replaces private workspace data in every tab 
   await sameDeviceTab.locator("#quest-xp").getByText("25 XP", { exact: true }).waitFor();
 
   await startMap(secondDevice, "Frontend Developer", "HTML");
-  await register(secondDevice, second);
+  await register(secondDevice, second, "archivist-female");
   await expectAccount(secondDevice, second);
   const secondUser = (await (await secondDevice.request.get(origin + "/api/auth/me")).json()).user;
   await secondDevice.getByLabel("Route name", { exact: true }).fill(secondRouteName);
@@ -428,6 +442,7 @@ test("switching developer accounts replaces private workspace data in every tab 
   await login(page, second);
   for (const tab of [page, sameDeviceTab]) {
     await expectAccount(tab, second);
+    await portrait(tab, "Archivist, Female").waitFor();
     const saved = tab.locator("#owned-maps");
     await saved.getByText(secondRouteName, { exact: true }).waitFor();
     assert.equal(await saved.getByText(routeName, { exact: true }).count(), 0);
@@ -453,6 +468,8 @@ test("switching developer accounts replaces private workspace data in every tab 
   await openSwitchDialog();
   await login(page, first);
   await expectAccount(sameDeviceTab, first);
+  await portrait(page, "Cartographer, Male").waitFor();
+  await portrait(sameDeviceTab, "Cartographer, Male").waitFor();
   const saved = page.locator("#owned-maps");
   await saved.getByText("Duplicate routes (2)", { exact: true }).waitFor();
   const accessibleMaps = await saved.ariaSnapshot();
@@ -463,4 +480,170 @@ test("switching developer accounts replaces private workspace data in every tab 
   assert.equal(await page.locator("#owned-maps").getByText(secondRouteName, { exact: true }).count(), 0);
   assert.equal((await (await secondDevice.request.get(origin + "/api/auth/me")).json()).user.email, second.email);
   assert.deepEqual(errors, []);
+});
+
+test("character onboarding keeps a pending map, loads every portrait and follows the account's best route", {
+  timeout: 90_000,
+  skip: !databaseUrl && !baseUrl ? "set TEST_DATABASE_URL or SWITCHYARD_TEST_URL for the account edition" : false,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 320, height: 780 }, hasTouch: true, reducedMotion: "reduce" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8_000);
+  await page.goto(origin);
+  const run = randomUUID();
+  await startMap(page);
+  await page.getByLabel("Display name").fill("Portrait learner " + run.slice(0, 6));
+  await page.getByLabel("Email").fill("portrait-" + run + "@example.test");
+  await page.getByLabel("Password").fill(run);
+  await button(page, "Create account").tap();
+
+  const picker = characterPicker(page);
+  await picker.getByRole("heading", { name: "Choose your character", exact: true }).waitFor();
+  assert.equal(await page.getByRole("heading", { name: "Starting point", exact: true }).isVisible(), false);
+  assert.equal(await button(picker, "Confirm character").isDisabled(), true);
+  await page.keyboard.press("Escape");
+  assert.equal(await picker.isVisible(), true);
+  const options = picker.getByRole("radio");
+  const portraits = picker.locator("#character-choices img");
+  assert.equal(await options.count(), 8);
+  assert.equal(await portraits.count(), 8);
+  for (const archetype of ["Cartographer", "Mechanist", "Signal Keeper", "Archivist"]) {
+    for (const variant of ["Male", "Female"]) {
+      assert.equal(await picker.getByRole("radio", { name: new RegExp(archetype + ".*" + variant) }).count(), 1);
+    }
+  }
+  const sources = [];
+  for (const image of await portraits.all()) {
+    await image.scrollIntoViewIfNeeded();
+    const source = await image.evaluate(async (element) => {
+      await element.decode();
+      if (element.naturalWidth === 0) throw new Error("Portrait has no decoded image content");
+      return element.currentSrc;
+    });
+    assert.match(source, /\.webp$/);
+    sources.push(source);
+  }
+  assert.equal(new Set(sources).size, 8);
+  assert.equal(await picker.evaluate(element => element.scrollWidth <= element.clientWidth), true);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  await checkAccessibility(page);
+  await page.reload();
+  await picker.getByRole("heading", { name: "Choose your character", exact: true }).waitFor();
+  await selectCharacter(page, "cartographer-female");
+  await portrait(page, "Cartographer, Female").waitFor();
+  const accountRank = page.locator("#character-rank");
+  await accountRank.getByText("Account rank: Common", { exact: true }).waitFor();
+  assert.equal(await page.getByLabel("Destination").inputValue(), "inventory-api");
+  await page.getByLabel("Search skills").fill("SQL");
+  await button(page, "Record SQL as known").tap();
+  await page.getByLabel("SQL level", { exact: true }).selectOption("2");
+  await button(page, "Build route").tap();
+  await button(page, "Mark API done").tap();
+  await accountRank.getByText("Account rank: Uncommon", { exact: true }).waitFor();
+  await page.locator('#character-avatar-frame[data-tier="uncommon"]').waitFor();
+  await page.locator("#quest-xp").getByText("25 XP", { exact: true }).waitFor();
+  const characterState = async () => {
+    const response = await page.request.get(origin + "/api/character");
+    assert.ok(response.ok());
+    return response.json();
+  };
+  const before = await characterState();
+  assert.equal(before.selected_id, "cartographer-female");
+  assert.equal(before.rank.points, 6);
+
+  await button(page, "Change character").tap();
+  await picker.getByRole("heading", { name: "Change character", exact: true }).waitFor();
+  await picker.getByText("6 rank points", { exact: true }).waitFor();
+  await picker.getByText("9 points to Rare", { exact: true }).waitFor();
+  const accountProgress = picker.getByRole("progressbar", { name: "Progress to Rare", exact: true });
+  assert.equal(await accountProgress.evaluate((bar) => bar.value), 6);
+  assert.equal(await accountProgress.evaluate((bar) => bar.max), 15);
+  await checkAccessibility(page);
+  await picker.locator('input[value="mechanist-male"]').focus();
+  await picker.locator('input[value="mechanist-male"]').press("Space");
+  await page.keyboard.press("Escape");
+  await picker.waitFor({ state: "hidden" });
+  await portrait(page, "Cartographer, Female").waitFor();
+  await button(page, "Change character").tap();
+  await selectCharacter(page, "mechanist-male");
+  await portrait(page, "Mechanist, Male").waitFor();
+  const after = await characterState();
+  assert.equal(after.selected_id, "mechanist-male");
+  assert.deepEqual(after.rank, before.rank);
+  await page.locator("#quest-xp").getByText("25 XP", { exact: true }).waitFor();
+
+  await button(page, "Browse maps").tap();
+  await startMap(page, "Frontend Developer", "HTML");
+  await button(page, "Build route").tap();
+  await page.locator("#route-summary").getByText("Frontend Developer", { exact: true }).waitFor();
+  await page.locator("#rank-tier").getByText("Common", { exact: true }).waitFor();
+  await accountRank.getByText("Account rank: Uncommon", { exact: true }).waitFor();
+  await page.reload();
+  await portrait(page, "Mechanist, Male").waitFor();
+  await accountRank.getByText("Account rank: Uncommon", { exact: true }).waitFor();
+  assert.equal(await picker.isVisible(), false);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+
+  const catalog = await page.request.get(origin + "/api/catalog");
+  assert.ok(catalog.ok());
+  const skills = (await catalog.json()).skills.slice(0, 10).map(({ id }) => ({ id, level: 3 }));
+  const epic = await page.request.post(origin + "/api/profiles", {
+    headers: { Origin: origin, "X-Switchyard-Request": "1" },
+    data: { name: "Epic practice", goal_id: "rust-web-api", experience_years: 0, skills, added: [], excluded: [] },
+  });
+  assert.ok(epic.ok());
+  await page.reload();
+  await accountRank.getByText("Account rank: Epic", { exact: true }).waitFor();
+  const veteran = portrait(page, "Mechanist, Male");
+  await veteran.waitFor();
+  const uniform = await veteran.evaluate(async (element) => {
+    await element.decode();
+    return element.currentSrc;
+  });
+  assert.match(uniform, /\/mechanist-male-veteran\.webp$/);
+  assert.equal((await characterState()).selected_id, "mechanist-male");
+});
+
+test("a returning account with a saved route and no prior portrait completes onboarding", {
+  timeout: 60_000,
+  skip: !databaseUrl && !baseUrl ? "set TEST_DATABASE_URL or SWITCHYARD_TEST_URL for the account edition" : false,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const api = await request.newContext({ baseURL: origin, extraHTTPHeaders: { Origin: origin, "X-Switchyard-Request": "1" } });
+  t.after(() => api.dispose());
+  const run = randomUUID();
+  const account = { name: "Returning " + run.slice(0, 6), email: "returning-" + run + "@example.test", password: run };
+  assert.ok((await api.post("/api/auth/register", { data: account })).ok());
+  const catalog = await api.get("/api/catalog");
+  assert.ok(catalog.ok());
+  const skills = (await catalog.json()).skills.slice(0, 25).map(({ id }) => ({ id, level: 3 }));
+  assert.ok((await api.post("/api/profiles", {
+    data: { name: "Saved analysis", goal_id: "python-data-stack", experience_years: 0, skills, added: [], excluded: [] },
+  })).ok());
+  const unselected = await api.get("/api/character");
+  assert.ok(unselected.ok());
+  assert.equal((await unselected.json()).selected_id, null);
+
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ hasTouch: true });
+  page.setDefaultTimeout(8_000);
+  await page.goto(origin);
+  await button(page, "Sign in").tap();
+  await login(page, account);
+  await characterPicker(page).getByRole("heading", { name: "Choose your character", exact: true }).waitFor();
+  await selectCharacter(page, "signal-keeper-female");
+  await portrait(page, "Signal Keeper, Female").waitFor();
+  await page.locator('#character-avatar-frame[data-tier="mythic"]').waitFor();
+  const saved = page.locator("#owned-maps li").filter({ hasText: "Saved analysis" });
+  await button(saved, "Open Python Data Stack").click();
+  await page.locator("#route-summary").getByText("Python Data Stack", { exact: true }).waitFor();
+  await button(page, "Change character").tap();
+  const picker = characterPicker(page);
+  await picker.getByText("Highest rank", { exact: true }).waitFor();
+  await picker.getByText("75 rank points", { exact: true }).waitFor();
+  assert.equal(await picker.locator("#character-rank-progress").isVisible(), false);
 });

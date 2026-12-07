@@ -13,12 +13,21 @@
     <header class="site-header shell">
       <div class="wordmark"><span class="brand-mark" aria-hidden="true"><i></i></span>Switchyard</div>
       <div class="developer-nav">
-        <span id="active-developer" class="site-label">Developer skill quests</span>
+        <div class="account-character">
+          <span id="character-avatar-frame" class="character-portrait account-character-portrait" hidden>
+            <img id="character-avatar" alt="">
+          </span>
+          <div class="account-character-copy">
+            <span id="active-developer" class="site-label">Developer skill quests</span>
+            <span id="character-rank" class="character-rank" hidden></span>
+          </div>
+        </div>
         <div class="developer-actions">
           <button type="button" class="button button-small" id="open-map-directory" hidden>Browse maps</button>
           <a class="button button-small account-site-link" id="account-site" hidden>Developer accounts</a>
           <button type="button" class="button button-small" id="open-account" hidden>Sign in</button>
           <button type="button" class="button button-small" id="switch-developer-account" aria-haspopup="dialog" hidden>Switch developer</button>
+          <button type="button" class="button button-small" id="open-character-picker" aria-haspopup="dialog" hidden>Change character</button>
           <button type="button" class="button button-small" id="sign-out" hidden>Sign out</button>
           <button type="button" class="button button-small" id="open-developer-picker" aria-haspopup="dialog" hidden>Saved profiles</button>
         </div>
@@ -172,6 +181,36 @@
         <div class="form-actions">
           <button type="submit" class="button button-main" id="account-submit">Sign in</button>
           <button type="button" class="button button-quiet" id="account-mode">Create an account</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="character-picker" class="developer-picker character-picker" aria-labelledby="character-title">
+      <div class="picker-head">
+        <h2 id="character-title">Choose your character</h2>
+        <button type="button" class="button button-small" id="close-character">Close</button>
+      </div>
+      <p class="picker-note">Pick a portrait for your account. Its insignia follows your highest route rank.</p>
+      <div id="character-selection-summary" class="character-selection-summary" hidden>
+        <span id="character-selection-portrait" class="character-portrait character-selection-portrait">
+          <img id="character-selection-image" alt="">
+        </span>
+        <div class="character-selection-copy">
+          <strong id="character-selection-tier"></strong>
+          <p id="character-points"></p>
+          <progress id="character-rank-progress" aria-describedby="character-next-rank"></progress>
+          <p id="character-next-rank"></p>
+        </div>
+      </div>
+      <form id="character-form">
+        <fieldset id="character-choices" class="character-grid">
+          <legend class="sr-only">Character portraits</legend>
+        </fieldset>
+        <p id="character-status" class="character-status" role="status"></p>
+        <div class="character-actions form-actions">
+          <button type="submit" class="button button-main" id="confirm-character" disabled>Confirm character</button>
+          <button type="button" class="button button-quiet" id="retry-character" hidden>Retry characters</button>
+          <button type="button" class="button button-quiet" id="switch-character-account" hidden>Switch developer</button>
+          <button type="button" class="button button-quiet" id="character-sign-out" hidden>Sign out</button>
         </div>
       </form>
     </dialog>

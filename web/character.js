@@ -1,0 +1,273 @@
+export function createCharacterUI({ ui, request, switchDeveloper, signOut, announce }) {
+  const dialog = ui["character-picker"];
+  const form = ui["character-form"];
+  const choices = ui["character-choices"];
+  const status = ui["character-status"];
+  const confirm = ui["confirm-character"];
+  let data;
+  let selected;
+  let continuation;
+  let loadError;
+  let requestId = 0;
+  let loading = false;
+  let saving = false;
+  let accountBusy = false;
+  let refreshAfterSave = false;
+
+  function portraitPath(choice) {
+    const path = data.rank.veteran_uniform ? choice.veteran_portrait : choice.portrait;
+    if (/^\/characters\/[a-z0-9-]+\.webp$/.test(path)) return path;
+    return "/characters/" + encodeURIComponent(choice.id) + ".webp";
+  }
+
+  function renderIdentity() {
+    const avatar = ui["character-avatar"];
+    const portrait = ui["character-avatar-frame"];
+    const rank = ui["character-rank"];
+    const choice = data?.choices.find(({ id }) => id === data.selected_id);
+    portrait.hidden = !choice;
+    rank.hidden = !choice;
+    ui["open-character-picker"].hidden = !choice;
+    if (choice) {
+      avatar.src = portraitPath(choice);
+      avatar.alt = choice.archetype + ", " + choice.variant;
+      portrait.dataset.tier = data.rank.tier.toLowerCase();
+      rank.textContent = "Account rank: " + data.rank.tier;
+    } else {
+      avatar.removeAttribute("src");
+      avatar.alt = "";
+      delete portrait.dataset.tier;
+      rank.textContent = "";
+    }
+  }
+
+  function renderSelection() {
+    const summary = ui["character-selection-summary"];
+    const image = ui["character-selection-image"];
+    const progress = ui["character-rank-progress"];
+    const choice = data?.selected_id && data.choices.find(({ id }) => id === selected);
+    summary.hidden = !choice;
+    if (!choice) {
+      image.removeAttribute("src");
+      image.alt = "";
+      ui["character-selection-tier"].textContent = "";
+      ui["character-points"].textContent = "";
+      ui["character-next-rank"].textContent = "";
+      delete ui["character-selection-portrait"].dataset.tier;
+      progress.removeAttribute("max");
+      progress.removeAttribute("value");
+      progress.removeAttribute("aria-label");
+      return;
+    }
+    const rank = data.rank;
+    const highest = rank.next_at === null;
+    image.src = portraitPath(choice);
+    image.alt = choice.archetype + ", " + choice.variant;
+    ui["character-selection-portrait"].dataset.tier = rank.tier.toLowerCase();
+    ui["character-selection-tier"].textContent = "Account rank: " + rank.tier;
+    ui["character-points"].textContent = rank.points + (rank.points === 1 ? " rank point" : " rank points");
+    progress.hidden = highest;
+    if (!highest) {
+      progress.max = rank.next_at;
+      progress.value = rank.points;
+      progress.setAttribute("aria-label", "Progress to " + rank.next_tier);
+    }
+    if (highest) {
+      ui["character-next-rank"].textContent = "Highest rank";
+    } else {
+      const missing = rank.next_at - rank.points;
+      ui["character-next-rank"].textContent = missing + (missing === 1 ? " point to " : " points to ") + rank.next_tier;
+    }
+  }
+
+  function available() {
+    return Boolean(data?.selected_id);
+  }
+
+  function renderControls() {
+    const waitingForChoices = loading && !data;
+    confirm.disabled = !selected || saving || waitingForChoices || accountBusy;
+    choices.disabled = saving || waitingForChoices || accountBusy;
+    ui["close-character"].hidden = Boolean(continuation);
+    ui["close-character"].disabled = saving;
+    ui["switch-character-account"].hidden = !continuation;
+    ui["character-sign-out"].hidden = !continuation;
+    ui["switch-character-account"].disabled = saving || accountBusy;
+    ui["character-sign-out"].disabled = saving || accountBusy;
+    ui["retry-character"].hidden = !loadError;
+    ui["retry-character"].disabled = loading;
+  }
+
+  function setAccountBusy(value) {
+    accountBusy = value;
+    renderControls();
+  }
+
+  function renderChoices() {
+    choices.querySelectorAll(".character-option").forEach((option) => option.remove());
+    for (const choice of data?.choices || []) {
+      const option = document.createElement("label");
+      option.className = "character-option";
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = "character";
+      input.value = choice.id;
+      input.checked = selected === choice.id;
+      input.required = true;
+      const frame = document.createElement("span");
+      frame.className = "character-portrait";
+      frame.dataset.tier = data.rank.tier.toLowerCase();
+      const image = document.createElement("img");
+      image.src = portraitPath(choice);
+      image.alt = "";
+      frame.append(image);
+      const name = document.createElement("span");
+      name.className = "character-tile-name";
+      name.textContent = choice.archetype + " — " + choice.variant;
+      option.append(input, frame, name);
+      choices.append(option);
+    }
+  }
+
+  function open() {
+    if (dialog.open) return;
+    selected = data?.selected_id || null;
+    ui["character-title"].textContent = continuation ? "Choose your character" : "Change character";
+    renderChoices();
+    renderControls();
+    renderSelection();
+    status.textContent = loadError || (loading ? "Loading characters…" : "");
+    dialog.showModal();
+    const first = choices.querySelector("input:checked") || choices.querySelector("input");
+    (first || ui["retry-character"]).focus();
+  }
+
+  function resume() {
+    const next = continuation;
+    if (!next) return;
+    continuation = undefined;
+    dialog.close();
+    next();
+  }
+
+  async function refresh() {
+    if (saving) {
+      refreshAfterSave = true;
+      return;
+    }
+    const id = ++requestId;
+    const retrying = document.activeElement === ui["retry-character"];
+    loading = true;
+    loadError = undefined;
+    if (dialog.open) {
+      status.textContent = data ? "Refreshing account rank…" : "Loading characters…";
+      renderControls();
+    }
+    try {
+      const result = await request("/character");
+      if (id !== requestId) return;
+      data = result;
+      renderIdentity();
+    } catch (error) {
+      if (id !== requestId || error.sessionExpired) return;
+      loadError = "Could not load your character. Try again.";
+    } finally {
+      if (id === requestId) {
+        loading = false;
+        if (continuation && available()) {
+          resume();
+        } else if (continuation || dialog.open) {
+          if (!dialog.open) open();
+          else {
+            const focusedChoice = document.activeElement?.name === "character"
+              ? document.activeElement.value
+              : undefined;
+            renderChoices();
+            renderControls();
+            renderSelection();
+            status.textContent = loadError || "";
+            const focusTarget = focusedChoice
+              ? [...choices.querySelectorAll("input")].find(({ value }) => value === focusedChoice)
+              : retrying ? choices.querySelector("input") || ui["retry-character"] : undefined;
+            focusTarget?.focus({ preventScroll: true });
+          }
+        }
+      }
+    }
+  }
+
+  function requireCharacter(next) {
+    if (available()) {
+      next();
+      return;
+    }
+    continuation = next;
+    if (data || loadError) open();
+    else if (!loading) refresh();
+  }
+
+  function reset() {
+    requestId++;
+    data = undefined;
+    selected = undefined;
+    continuation = undefined;
+    loadError = undefined;
+    loading = false;
+    saving = false;
+    refreshAfterSave = false;
+    dialog.close();
+    choices.querySelectorAll(".character-option").forEach((option) => option.remove());
+    status.textContent = "";
+    renderIdentity();
+    renderSelection();
+  }
+
+  choices.addEventListener("change", (event) => {
+    selected = event.target.value;
+    renderControls();
+    renderSelection();
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!selected || saving || loading && !data || accountBusy) return;
+    const id = ++requestId;
+    loading = false;
+    saving = true;
+    status.textContent = "Saving your character…";
+    renderControls();
+    try {
+      const result = await request("/character", "PUT", { character_id: selected });
+      if (id !== requestId) return;
+      data = result;
+      renderIdentity();
+      announce("Character saved.");
+      if (continuation) resume();
+      else {
+        dialog.close();
+        ui["open-character-picker"].focus();
+      }
+    } catch (error) {
+      if (id === requestId && !error.sessionExpired) status.textContent = error.message;
+    } finally {
+      if (id === requestId) {
+        saving = false;
+        renderControls();
+        if (dialog.open && document.activeElement === document.body) confirm.focus();
+        if (refreshAfterSave) {
+          refreshAfterSave = false;
+          refresh();
+        }
+      }
+    }
+  });
+  dialog.addEventListener("cancel", (event) => {
+    if (continuation || saving) event.preventDefault();
+  });
+  ui["open-character-picker"].addEventListener("click", open);
+  ui["close-character"].addEventListener("click", () => dialog.close());
+  ui["retry-character"].addEventListener("click", refresh);
+  ui["switch-character-account"].addEventListener("click", switchDeveloper);
+  ui["character-sign-out"].addEventListener("click", signOut);
+
+  return { available, requireCharacter, refresh, reset, setAccountBusy };
+}

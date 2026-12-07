@@ -69,7 +69,7 @@ fn api_defaults(api: Router) -> Router {
 }
 
 fn with_assets(api: Router) -> Router {
-    Router::new()
+    let mut router = Router::new()
         .route(
             "/",
             get(|| async { Html(include_str!("../web/index.html")) }),
@@ -102,6 +102,15 @@ fn with_assets(api: Router) -> Router {
             }),
         )
         .route(
+            "/character.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../web/character.js"),
+                )
+            }),
+        )
+        .route(
             "/learning.js",
             get(|| async {
                 (
@@ -110,8 +119,39 @@ fn with_assets(api: Router) -> Router {
                 )
             }),
         )
-        .nest("/api", api)
+        .nest("/api", api);
+
+    for &(path, bytes) in CHARACTER_PORTRAITS {
+        router = router.route(
+            path,
+            get(move || async move { ([(header::CONTENT_TYPE, "image/webp")], bytes) }),
+        );
+    }
+    router
 }
+
+macro_rules! portraits {
+    ($($id:literal),+ $(,)?) => {
+        &[$((
+            concat!("/characters/", $id, ".webp"),
+            include_bytes!(concat!("../web/characters/", $id, ".webp")).as_slice(),
+        ),(
+            concat!("/characters/", $id, "-veteran.webp"),
+            include_bytes!(concat!("../web/characters/", $id, "-veteran.webp")).as_slice(),
+        )),+]
+    };
+}
+
+const CHARACTER_PORTRAITS: &[(&str, &[u8])] = portraits![
+    "cartographer-male",
+    "cartographer-female",
+    "mechanist-male",
+    "mechanist-female",
+    "signal-keeper-male",
+    "signal-keeper-female",
+    "archivist-male",
+    "archivist-female",
+];
 
 async fn catalog(State(state): State<AppState>) -> Response {
     Json(&*state.catalog).into_response()
