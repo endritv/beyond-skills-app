@@ -51,3 +51,7 @@ Ollama receives the next skill, goal, experience, existing skills and practice b
 The datastore and HTTP contract for opting into a map comparison are documented in the [account journeys](hosted-journeys.md). The hosted rank badge uses that aggregate for peer standing. Its tier and points still come from the learner’s saved journal.
 
 The planner tests cover all 23 destination orders, shared prerequisites, exclusions, levels and returning completions. Router tests cover concurrent writers, process reopen, profile isolation and model failure. A Chromium test drives the same controls as a learner, including two tabs and a phone-sized viewport. GitHub Actions runs these on pushes and pull requests. [GitHub's Rust CI guide](https://docs.github.com/en/actions/tutorials/build-and-test-code/rust)
+
+## Account characters
+
+A signed-in client reads `GET /api/character` returning `{choices:[{id,archetype,variant,portrait}],selected_id,rank}`. Each portrait URL points to a bundled WebP. The eight seeded choices span four archetypes and two variants (`Male` and `Female`). IDs use the archetype slug followed by `-male` or `-female`. A null selection opens onboarding. `PUT /api/character` accepts `{character_id}` and returns the same representation. An unknown choice is a 400 and a stale account assertion is a 409. Both routes use the current session. Rank contains `{tier,points,next_tier,next_at}` from the existing scoring rules applied to the highest-scoring route owned by this account. No routes means zero points. A change of portrait preserves rank.

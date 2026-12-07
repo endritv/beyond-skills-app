@@ -125,3 +125,9 @@
 - **Choice** Switch accounts through password sign-in. Display the name registered to the signed-in account and keep its route picker separate. Block writes from a tab that still shows the previous account.
 - **Why** A route selection can change what someone is learning. Only a successful sign-in should change whose progress they can access.
 - **Commits** `git log --grep='Decision: D11'`
+
+## D12. Give each account a character
+
+- **Choice** Offer four character classes with two portraits each. Use the best saved route to dress the character at its current rank.
+- **Why** A developer can recognize their character across maps and devices. The same completed skill on two maps cannot earn extra character points.
+- **Commits** `git log --grep='Decision: D12'`

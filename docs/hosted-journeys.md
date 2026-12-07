@@ -47,3 +47,9 @@ The current release already supports reading material, graded practice checks, t
 For a signed-in developer, `GET /api/maps/{goal_id}/standing` reads map comparison settings and `PUT` saves `{participating: true|false}`. The response contains participation, peer count, best personal score and the percentage of peers strictly below it. The percentage is null below the minimum cohort or while opted out. Removing the final saved route from that destination clears consent.
 
 `GET /api/learning/skills/{id}` returns station materials and any question. `POST /api/learning/skills/{id}/attempt` grades a submitted choice and saves the result for that account. The learning catalog lists shared credential tracks and the learner’s private additions. Preparation and a self-reported award have separate controls.
+
+## Choose a character
+
+After registration, pick a Cartographer, Mechanist, Signal Keeper or Archivist. Each has two portraits, one man and one woman. Confirm the portrait to continue to the map you were saving. Returning accounts without a character get the same choice. A developer can change their portrait later and keep all their progress.
+
+The character belongs to the account. Its uniform carries the rank of the developer’s highest-scoring saved route. A new account starts at Common. Opening a different route keeps the character’s account rank visible alongside the route’s own skills and progress. Switching accounts also switches characters.
