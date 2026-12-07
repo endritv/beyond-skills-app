@@ -22,6 +22,10 @@ All API responses are JSON. The browser saves only its generated profile ID. The
 
 ### Returning developer contract
 
+The journal includes `rank` with `tier`, `points`, `practice_points`, `skill_points`, `next_tier`, `next_at`, `peer_count` and `ahead_percent`. Award four practice points per distinct completed skill across all goals and one skill point per recorded proficiency level (1–3 per skill). Thresholds are Common 0, Uncommon 6, Rare 15, Epic 30, Legendary 50 and Mythic 75. At Mythic, both next fields are null. Route XP keeps its existing meaning.
+
+Compare against every other saved profile in the same local database, excluding the current profile. At five or more peers, return the whole percentage rounded down of peers scoring strictly lower. Tied peers count in the denominator only. Below five peers return a null percentage. Read the learner and peer scores from a consistent SQLite snapshot. The interface names the cohort and score explicitly. Counts describe profiles, since the local edition has no verified accounts.
+
 The profile accepts an optional `name` (1–60 trimmed characters when set). Older clients may omit it. The local roster at `GET /api/profiles` returns `{profiles:[{id,name,goal_id}]}` with a display label for every saved developer. The catalog adds `category` (Role, Project or Stack), `description` and `targets` (skill IDs) to each goal.
 
 `GET /api/profiles/{id}/journal` returns `{version,completed_ids:[id],activity:[{at,kind,skill_id?,from_level?,to_level?,from_goal?,to_goal?}]}`. The latest 30 events appear newest first. Event kinds are `completed`, `reopened`, `level_changed` and `goal_changed`. Levels may be absent on either side of a change. The browser checks the journal revision against the loaded profile before showing its contents. Each successful write commits its events and state together. Earlier releases supply a completion baseline without historical dates. See the [user flows](user-flows.md).

@@ -78,3 +78,14 @@
 - **Why** Judges can run all five capabilities offline. A developer who returns to a hosted installation should see only their own profiles and progress.
 - **Agent's role** The manager documented four user journeys and the checks each implementation slice must pass. [Authentication plan](../docs/authentication-plan.md)
 - **Commits** Find this plan with `git log --grep='Decision: D6'`.
+
+## D7. Rank saved practice and skill levels
+
+- **When** Day 4
+- **Area** Progress and feedback
+- **Context** The developer requested named tiers, promotion animations and a percentile.
+- **Options considered** Rank route XP, rank self-assessments alone, or combine completed practice with recorded skill levels across goals.
+- **Choice** Count each completed skill once and include its recorded level if present. Compare scores against other local profiles once five peers exist. Equal scores share the same standing.
+- **Why** Changing destinations preserves the rank. The local roster gives us a real comparison group whose size we can show.
+- **Agent's role** The manager specified the flows, score and ties before assigning implementation and tests.
+- **Commits** Find the related changes with `git log --grep='Decision: D7'`.

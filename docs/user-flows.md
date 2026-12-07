@@ -1,5 +1,12 @@
 # Developer profiles and progress
 
+## Earn a developer tier
+
+1. Open a saved profile. Its rank badge shows the current tier, rank points from completed practice and recorded skill levels, and the points needed for the next tier.
+2. Finish a station or edit a skill level. When the saved change raises the tier, the badge briefly stamps the new rank into place. Reduced motion shows the change immediately. Reloading or switching profiles opens the badge quietly.
+3. Change destinations. The rank follows the developer across routes. Reopening a station or lowering a skill level recalculates it from the saved record.
+4. Inspect the comparison beside the badge. With five or more other saved profiles, see the percentage whose rank score is strictly lower and the size of the local comparison group. With fewer, see how many more profiles the comparison needs.
+
 ## Start a route
 
 1. Choose a new developer profile and give it a recognizable local name.
