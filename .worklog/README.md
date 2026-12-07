@@ -149,3 +149,9 @@
 - **Choice** Propose the route restoration fix and a visible next exercise before expanding the catalog. Pilot the coach on a missed check and verify both model and fallback exercises.
 - **Why** The review reproduced an outdated route response replacing a newer selection. The mobile walkthrough required over a screen of scrolling to reach the first practice control. [Evidence and proposed work](../docs/product-review.md)
 - **Commits** `git log --grep='Decision: D15'`
+
+## D16. Resume practice and carry skills between routes
+
+- **Choice** Give the newest navigation priority and put the next exercise at the top of a saved mobile route. Tie follow-up coaching to a recorded missed check. Add six checks on frequently used stations. Let learners choose which starting skills to bring to another route.
+- **Why** A returning learner can resume the right task on a phone, get help on the station they missed, and use an existing self-rating again without duplicating completed practice. [Acceptance criteria](../docs/spec.md#returning-to-practice)
+- **Commits** `git log --grep='Decision: D16'`
