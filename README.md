@@ -4,7 +4,7 @@ Switchyard turns a developer's skills and goal into a playable learning map. Pic
 
 Built with Rust 2024, Axum, Tokio, SQLx and PostgreSQL. One Rust executable serves the browser interface and API. SQLite is available for earlier, offline installations. Node is needed for browser tests.
 
-[Watch the 77-second screen recording](https://raw.githubusercontent.com/endritv/beyond-skills-app/main/docs/demo.mp4)
+[Watch the 78-second screen recording](https://raw.githubusercontent.com/endritv/beyond-skills-app/main/docs/demo.mp4)
 
 ![Avery's signed-in Inventory API route after earning the Uncommon tier and 25 XP](docs/preview.png)
 
