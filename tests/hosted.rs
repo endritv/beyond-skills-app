@@ -681,7 +681,7 @@ const STANDING: &str = "/api/maps/frontend-developer/standing";
 const CHARACTER: &str = "/api/character";
 
 #[tokio::test]
-async fn veteran_uniform_tracks_rank_promotion_and_undo() {
+async fn character_rank_tracks_exact_boundaries_in_both_directions_and_after_undo() {
     let Some((administrator, pool, schema)) = isolated_database().await else {
         return;
     };
@@ -698,7 +698,7 @@ async fn veteran_uniform_tracks_rank_promotion_and_undo() {
         .iter()
         .map(|skill| &skill["id"])
         .filter(|id| steps.iter().all(|step| &step["id"] != *id))
-        .take(25)
+        .take(26)
         .collect();
     let with_skill_points = |points: usize| {
         let mut input = profile("frontend-developer");
@@ -747,11 +747,29 @@ async fn veteran_uniform_tracks_rank_promotion_and_undo() {
         current = snapshot;
     }
 
-    for (points, tier, veteran) in [
-        (29, "Rare", false),
-        (50, "Legendary", true),
-        (75, "Mythic", true),
-    ] {
+    let boundaries = [
+        (0, "Common", Some("Uncommon"), Some(6), false),
+        (1, "Common", Some("Uncommon"), Some(6), false),
+        (5, "Common", Some("Uncommon"), Some(6), false),
+        (6, "Uncommon", Some("Rare"), Some(15), false),
+        (7, "Uncommon", Some("Rare"), Some(15), false),
+        (14, "Uncommon", Some("Rare"), Some(15), false),
+        (15, "Rare", Some("Epic"), Some(30), false),
+        (16, "Rare", Some("Epic"), Some(30), false),
+        (29, "Rare", Some("Epic"), Some(30), false),
+        (30, "Epic", Some("Legendary"), Some(50), true),
+        (31, "Epic", Some("Legendary"), Some(50), true),
+        (49, "Epic", Some("Legendary"), Some(50), true),
+        (50, "Legendary", Some("Mythic"), Some(75), true),
+        (51, "Legendary", Some("Mythic"), Some(75), true),
+        (74, "Legendary", Some("Mythic"), Some(75), true),
+        (75, "Mythic", None, None, true),
+        (76, "Mythic", None, None, true),
+    ];
+    for (points, tier, next_tier, next_at, veteran) in boundaries
+        .into_iter()
+        .chain(boundaries.into_iter().rev().skip(1))
+    {
         let (status, _, snapshot) = request(
             &app,
             Method::PUT,
@@ -766,9 +784,10 @@ async fn veteran_uniform_tracks_rank_promotion_and_undo() {
         let rank = &request(&app, Method::GET, CHARACTER, Some(&owner), None)
             .await
             .2["rank"];
-        assert_eq!(rank["points"], points);
-        assert_eq!(rank["tier"], tier);
-        assert_eq!(rank["veteran_uniform"], veteran);
+        assert_eq!(
+            rank,
+            &json!({"tier":tier, "points":points, "next_tier":next_tier, "next_at":next_at, "veteran_uniform":veteran})
+        );
         current = snapshot;
     }
 
@@ -822,24 +841,34 @@ async fn hosted_character_selection_is_private_and_reflects_the_best_route() {
     }
     assert_eq!(unselected["choices"], json!(expected));
 
-    let selection = json!({"character_id": "signal-keeper-female"});
-    let (status, _, chosen) =
-        request(&app, Method::PUT, CHARACTER, Some(&owner), Some(selection)).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(chosen["selected_id"], "signal-keeper-female");
-    assert_eq!(chosen["rank"], common);
-    assert_eq!(
-        request(
-            &app,
-            Method::PUT,
-            CHARACTER,
-            Some(&owner),
-            Some(json!({"character_id":"pilot"}))
-        )
-        .await
-        .0,
-        StatusCode::BAD_REQUEST
-    );
+    let mut chosen = unselected.clone();
+    for choice in &expected {
+        let selection = json!({"character_id": choice["id"]});
+        let (status, _, saved) =
+            request(&app, Method::PUT, CHARACTER, Some(&owner), Some(selection)).await;
+        assert_eq!(status, StatusCode::OK);
+        chosen["selected_id"] = choice["id"].clone();
+        assert_eq!(saved, chosen);
+        assert_eq!(
+            request(&app, Method::GET, CHARACTER, Some(&owner), None)
+                .await
+                .2,
+            chosen
+        );
+    }
+    let (_, _, other_identity) =
+        request(&app, Method::GET, "/api/auth/me", Some(&other), None).await;
+    for invalid in [
+        json!({"character_id":"pilot"}),
+        json!({"character_id":"archivist-male", "account_id": other_identity["user"]["id"]}),
+    ] {
+        assert_eq!(
+            request(&app, Method::PUT, CHARACTER, Some(&owner), Some(invalid))
+                .await
+                .0,
+            StatusCode::BAD_REQUEST
+        );
+    }
     assert_eq!(
         request(&app, Method::GET, CHARACTER, Some(&owner), None)
             .await
@@ -878,7 +907,7 @@ async fn hosted_character_selection_is_private_and_reflects_the_best_route() {
     let (route, snapshot) = save_profile(&app, &owner, scored_profile(&[2])).await;
     let mut lower = scored_profile(&[1]);
     lower["goal_id"] = json!("inventory-api");
-    save_profile(&app, &owner, lower).await;
+    let (lower_route, mut lower_snapshot) = save_profile(&app, &owner, lower).await;
     assert_eq!(
         request(&app, Method::GET, CHARACTER, Some(&owner), None)
             .await
@@ -902,6 +931,27 @@ async fn hosted_character_selection_is_private_and_reflects_the_best_route() {
     let promoted = json!({"tier":"Uncommon", "points":6, "next_tier":"Rare", "next_at":15, "veteran_uniform":false});
     let (_, _, current) = request(&app, Method::GET, CHARACTER, Some(&owner), None).await;
     assert_eq!(current["rank"], promoted);
+    let lower_skill = lower_snapshot["next_id"].clone();
+    for done in [true, false] {
+        let change =
+            json!({"version":lower_snapshot["version"], "skill_id":lower_skill, "done":done});
+        let (status, _, saved) = request(
+            &app,
+            Method::PUT,
+            &format!("{lower_route}/progress"),
+            Some(&owner),
+            Some(change),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        lower_snapshot = saved;
+        assert_eq!(
+            request(&app, Method::GET, CHARACTER, Some(&owner), None)
+                .await
+                .2,
+            current
+        );
+    }
 
     let second_device = authenticate(&app, "login", "character@example.invalid").await;
     assert_eq!(
@@ -922,6 +972,17 @@ async fn hosted_character_selection_is_private_and_reflects_the_best_route() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(changed["selected_id"], "archivist-male");
     assert_eq!(changed["rank"], promoted);
+    let (status, _, retried) = request_as(
+        &app,
+        Method::PUT,
+        CHARACTER,
+        Some(&second_device),
+        Some(expected_owner),
+        Some(json!({"character_id":"archivist-male"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(retried, changed);
     assert_eq!(
         request(&app, Method::GET, CHARACTER, Some(&owner), None)
             .await

@@ -132,5 +132,13 @@ test("saving a higher skill level promotes a developer to the highest tier on a 
   await rankText(page, "rank-next", "Highest tier reached");
   await rankText(page, "rank-promotion-status", "Promoted to Mythic.");
   assert.equal(await widthFits(), true);
+
+  await page.getByRole("button", { name: "Edit starting point", exact: true }).tap();
+  await page.getByLabel("SQL level", { exact: true }).selectOption("2");
+  await page.getByRole("button", { name: "Rebuild route", exact: true }).tap();
+  await rankText(page, "rank-tier", "Legendary");
+  await rankText(page, "rank-points", "74 rank points");
+  await rankText(page, "rank-next", "1 point to Mythic");
+  assert.equal(await widthFits(), true);
   assert.deepEqual(errors, []);
 });

@@ -5,6 +5,8 @@ import { checkAccessibility, startBrowserJourney } from "./browser-harness.mjs";
 test("a learner rebuilds a route, keeps progress and recovers a stale tab", { timeout: 60_000 }, async (t) => {
   const { url, context, page, errors } = await startBrowserJourney(t);
   await page.getByRole("button", { name: "Try example" }).waitFor();
+  assert.equal(await page.locator("#character-picker").isVisible(), false);
+  assert.equal(await page.locator("#open-character-picker").isVisible(), false);
   await checkAccessibility(page);
   await page.getByRole("button", { name: "Try example" }).click();
   await page.getByText("SQL (working)", { exact: true }).waitFor();
