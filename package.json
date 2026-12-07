@@ -1,0 +1,7 @@
+{
+  "name": "switchyard-browser-tests",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test tests/browser.test.mjs" },
+  "devDependencies": { "playwright": "1.65.2" }
+}
