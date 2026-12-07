@@ -43,3 +43,15 @@
 - **Agent's role** The coach worker owns model I/O. The manager verifies failure and success independently.
 - **Commits** See `git log --oneline --grep='Decision: D3'`.
 - **Looking back** A small local model keeps the demo portable. A larger model may produce better exercises.
+
+## D4. Make the learning route playable
+
+- **When** Day 4
+- **Area** Interface
+- **Context** After the first browser tests, the developer asked for a vintage game feel, smooth motion and a map they could explore.
+- **Options considered** Keep a scrolling checklist, or let learners inspect checkpoints on a route and earn XP for actual practice.
+- **Choice** Make each checkpoint a keyboard-accessible control. Show its task, its place on the route and points derived from saved progress. Honor reduced motion.
+- **Why** Learners can explore a later skill without losing their place. Deriving XP from completion keeps undo and replays consistent.
+- **Agent's role** The developer supplied the references. The manager added interaction criteria and brought the same frontend worker back to implement them.
+- **Commits** See `git log --oneline --grep='Decision: D4'`.
+- **Looking back** Test the map on a phone and with a keyboard alongside the visual review.

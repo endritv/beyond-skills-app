@@ -23,3 +23,17 @@ All API responses are JSON. The browser saves only its generated profile ID. The
 ## Build boundaries
 
 One Rust 2024 binary serves Axum routes and embedded HTML, CSS and JavaScript. A pure planner handles graph traversal and exercises. SQLite stores profiles and completed skill IDs. HTTP handlers own validation, version conflicts and response codes. A separate Ollama adapter owns the bounded network call and parses its result. CI exercises the real router, SQLite and a controlled model endpoint. The demo uses a real local model for the success case.
+
+## Architecture decisions
+
+The starter contains a taxonomy. Its parent edges group skills, so interpreting a parent as introductory practice is a curriculum decision. Each destination names a small set of working-level targets. The planner visits the ancestors of each included target first, asks for familiar level on those ancestors, then drops exclusions and skills the learner already knows. It validates identifiers and cycles at startup. Adding ten years of experience changes the coach's context without silently awarding proficiency.
+
+Profile version and completion are updated in the same SQLite transaction. Acquiring the write transaction before the version check makes a second writer observe the committed version and receive HTTP 409. Database work runs on Tokio's blocking pool. The coach reads a snapshot, releases the database and only then calls the model. [SQLite transactions](https://www.sqlite.org/lang_transaction.html)
+
+The route handlers use Axum's typed extractors and shared state. The domain stays independent of HTTP and persistence. The router integration tests can therefore run the production routes against a temporary database and a controlled model endpoint. [Axum](https://docs.rs/axum/latest/axum/)
+
+Ollama receives the next skill, goal, experience, existing skills and practice budget. A JSON Schema asks for two fields. The adapter checks both fields and caps the response size and elapsed time before returning model advice. The browser renders both fields as text. [Ollama generate API](https://docs.ollama.com/api/generate)
+
+## Verification
+
+The planner tests cover all three destination orders, shared prerequisites, exclusions, levels and returning completions. Router tests cover concurrent writers, process reopen, profile isolation and model failure. A Chromium test drives the same controls as a learner, including two tabs and a phone-sized viewport. GitHub Actions runs these on pushes and pull requests. [GitHub's Rust CI guide](https://docs.github.com/en/actions/tutorials/build-and-test-code/rust)
