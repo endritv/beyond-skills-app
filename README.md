@@ -4,9 +4,9 @@ Switchyard turns a developer's skills and goal into a playable learning map. Pic
 
 Built with Rust 2024, Axum, Tokio, SQLx and PostgreSQL. One Rust executable serves the browser interface and API. SQLite is available for earlier, offline installations. Node is needed for browser tests.
 
-[Watch the 84-second screen recording](https://raw.githubusercontent.com/endritv/beyond-skills-app/main/docs/demo.mp4)
+[Watch the 62-second screen recording](https://raw.githubusercontent.com/endritv/beyond-skills-app/main/docs/demo.mp4)
 
-![Avery's signed-in Inventory API route after earning the Uncommon tier and 25 XP](docs/preview.png)
+![Switchyard’s night train above the learning-map directory](docs/preview.png)
 
 ## Run the account edition
 
@@ -19,6 +19,8 @@ scripts/compose up --build --detach --wait
 Open [Switchyard’s map directory](http://127.0.0.1:3108). Explore a map, choose **Save this map**, then create an account with a display name, email and password. Preview a character at your account rank and confirm your choice. Your map opens so you can set your starting skills and build the route. Return to the same installation with your email and password to reopen your saved maps. On a phone, use a deployment served over HTTPS. The local Compose port listens on your computer’s loopback interface.
 
 Choose a Cartographer, Mechanist, Signal Keeper or Archivist. Each has a male and a female portrait. Your character appears beside your name. Each rank has a different setting and frame, from a quiet rail siding at Common to a railway under the aurora at Mythic. Your highest-scoring saved route sets the rank. At Epic your character puts on a veteran uniform and keeps the same face and hair. Open **Change character** to see your points or pick a new portrait. Your skills and practice stay with your account. [Character selection and recovery](docs/hosted-journeys.md#choose-or-change-your-character) · [See one character at all six ranks](docs/character-ranks.webp) · [See the eight veteran portraits](docs/characters.webp)
+
+Use **Pause scenery** on the landing page or **Pause background motion** in the footer to stop the moving pixels. Switchyard remembers that choice in this browser and also honors your device’s reduced-motion setting. The train artwork and [Pixelarticons](web/icons-LICENSE.txt) ship with the app.
 
 On a shared browser, choose **Switch developer** and sign in with the next developer’s email and password. Their registered name appears in the header and **Saved routes** shows their maps. Cancelling or entering an incorrect password keeps your current account open.
 

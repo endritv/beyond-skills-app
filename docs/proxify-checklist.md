@@ -36,7 +36,7 @@ The five core rows each count once. A completed row has working behavior, a repe
 | First commit after kick-off, history preserved | Kick-off was 4 December at 09:00 CET. The first project commit was 7 December at 16:02 CET. |
 | Assigned stack | The developer identified Rust as the selected stack. The private dashboard is the authority for eligibility. |
 | No client materials or secrets | The demo uses a synthetic account and original exercises. The Compose secret lives outside the checkout. A redacted Git-history scan runs in security CI. |
-| Screen recording only, maximum three minutes | The hosted recording runs 84 seconds. It shows character selection, a promotion to Epic, a real model response and the built-in fallback. |
+| Screen recording only, maximum three minutes | The hosted recording runs 62 seconds. It shows character selection, a promotion to Epic, a real model response and the built-in fallback. |
 
 ## Extensions and judging evidence
 

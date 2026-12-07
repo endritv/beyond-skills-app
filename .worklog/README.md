@@ -161,3 +161,10 @@
 - **Choice** Lead with map discovery and keep sign-in in the header. Check registration fields in the browser and keep password confirmation there. Use a single compressed night-yard illustration, local icons and a few animated pixels.
 - **Why** Visitors can see what they want to learn before signing up. A typing mistake can be fixed in place. A static illustration keeps the scene intact for learners who pause the motion. [Account journey](../docs/hosted-journeys.md#browse-and-save-a-map)
 - **Commits** `git log --grep='Decision: D17'`
+
+<details><summary>Night-yard artwork prompt (built-in image generation)</summary>
+
+Create an original wide 3:2 pixel-art videogame environment for the Switchyard learning-map landing page: a chunky vintage black-and-burnished-brass locomotive approaching the viewer in three-quarter view from the right, warm amber headlamp, tracks branching toward the lower foreground, one signal glowing teal-green, distant layered mountain silhouettes and just a few windows under a charcoal night sky. Make the beautifully drawn locomotive fill the frame, cozy amber-lit cab windows, geometric wheels, curling smoke drawn in jagged pixel clusters. Hand-placed 16-bit adventure game pixel art, coherent chunky square pixels, restrained near-black, deep teal and amber palette, crisp highlights and strong silhouettes. Let the far edges dissolve naturally into near-black. No words, logos, interface, lettering, frames, purple or bloom.
+
+The [served WebP](../web/images/night-yard.webp) is 960 × 640. The [icon license](../web/icons-LICENSE.txt) identifies the separate set of interface symbols.
+</details>
