@@ -204,10 +204,6 @@ fieldset { border: 0; padding: 0; margin: 1.25rem 0 0; min-width: 0; }
 .profile-facts dd { overflow-wrap: anywhere; }
 
 .progress-caption { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .6rem; color: var(--muted); font: 650 .82rem/1.55 var(--terminal); }
-progress { display: block; appearance: none; width: 100%; height: 6px; background: #463952; border: 0; border-radius: 2px; overflow: hidden; margin: .55rem 0 .95rem; }
-progress::-webkit-progress-bar { background: #463952; }
-progress::-webkit-progress-value { background: #f4bb79; }
-progress::-moz-progress-bar { background: #f4bb79; }
 
 
 .empty { padding: 1.2rem 1.4rem; color: var(--muted); }
@@ -445,4 +441,98 @@ progress::-moz-progress-bar { background: #f4bb79; }
 @media (prefers-reduced-motion: reduce) {
   .quest-node { transition: none; }
   .quest-reveal { animation: none; }
+}
+
+.developer-nav {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: .3rem .8rem;
+  min-width: 0;
+}
+.developer-nav .site-label { overflow-wrap: anywhere; }
+.developer-picker {
+  width: min(calc(100% - 2rem), 32rem);
+  max-height: min(85vh, 38rem);
+  overflow: auto;
+  padding: 1.2rem;
+  border: 1px solid #a283a2;
+  border-radius: 3px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 5px 5px #171528;
+}
+.developer-picker::backdrop { background: #151224cf; }
+.picker-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.picker-head h2 { font: 820 clamp(1.2rem, 4vw, 1.6rem)/1.1 var(--reading); letter-spacing: -.045em; }
+.picker-note { color: var(--muted); font-size: .88rem; margin-block: .7rem; }
+.developer-list { list-style: none; padding: 0; margin-block: 1rem; display: grid; gap: .45rem; }
+.developer-entry {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 .75rem;
+  padding: .2rem .65rem;
+  background: #262137;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+.button-roster {
+  max-width: 100%;
+  padding: .25rem .2rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  background: transparent;
+}
+.developer-goal { padding: 0 .2rem .28rem; font-size: .78rem; color: var(--muted); }
+.developer-entry:focus-within, .developer-entry:has(.button-roster[aria-current]) { border-color: #dbb77f; }
+.button-roster:hover { color: var(--signal); }
+
+.goal-preview {
+  margin-top: .65rem;
+  padding: .65rem .75rem;
+  background: #27223a;
+  border-left: 2px solid #d9aa7b;
+  color: var(--muted);
+  font-size: .84rem;
+}
+.preview-label { margin-top: .5rem; color: var(--signal); font-weight: 700; font-size: .77rem; }
+.preview-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  list-style: none;
+  padding: 0;
+  margin-top: .32rem;
+}
+.preview-skills li { padding: .13rem .35rem; background: #413650; color: var(--ink); font-size: .75rem; }
+
+.journal { margin-top: 1.3rem; padding: .85rem 1rem; background: #2b263e; border: 1px solid #705975; border-radius: 3px; }
+.journal summary { cursor: pointer; color: var(--signal); font-family: var(--terminal); font-weight: 750; }
+.journal-section { margin-top: .9rem; }
+.journal-section h3 { font-size: .9rem; }
+.journal-section ul, .journal-section ol { padding: 0; list-style: none; margin-top: .35rem; }
+.journal-section li {
+  display: flex;
+  justify-content: space-between;
+  gap: .25rem .8rem;
+  flex-wrap: wrap;
+  align-items: baseline;
+  padding-block: .36rem;
+  border-bottom: 1px solid #554861;
+  font-size: .84rem;
+}
+.journal-section li span, .journal-section time { color: var(--muted); font-size: .77rem; }
+.journal-baseline { margin-top: .8rem; }
+
+.progress-meter { height: 6px; background: #463952; border-radius: 2px; overflow: hidden; margin: .55rem 0 .95rem; }
+.progress-meter span { display: block; height: 100%; transform-origin: left; background: #f4bb79; }
+
+@media (max-width: 650px) {
+  .developer-nav { gap: 0 .6rem; }
+  .developer-nav .site-label { max-width: 13ch; }
+  .developer-nav .button { min-height: 2rem; }
 }

@@ -27,6 +27,7 @@ pub(crate) struct ProfileSummary {
 
 #[derive(Serialize)]
 pub(crate) struct Journal {
+    version: i64,
     completed_ids: BTreeSet<u32>,
     activity: Vec<Activity>,
 }
@@ -170,6 +171,7 @@ impl Store {
             };
             transaction.commit()?;
             Ok(Journal {
+                version: record.version,
                 completed_ids: record.completed,
                 activity,
             })

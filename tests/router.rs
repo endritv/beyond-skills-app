@@ -98,7 +98,7 @@ async fn legacy_profiles_keep_their_completion_baseline_and_can_be_renamed() {
         (
             StatusCode::OK,
             json!({
-                "completed_ids": [21], "activity": []
+                "version": 8, "completed_ids": [21], "activity": []
             })
         )
     );
@@ -206,6 +206,7 @@ async fn journal_records_committed_changes_once_and_keeps_the_latest_thirty() {
     .await;
     assert_eq!(status, StatusCode::OK);
     let (_, changed) = request(&router, "GET", &journal, None).await;
+    assert_eq!(changed["version"], saved["version"]);
     let entries = changed["activity"].as_array().unwrap();
     assert_eq!(entries.len(), 7);
     assert_eq!(entries[0]["kind"], "goal_changed");
@@ -226,7 +227,7 @@ async fn journal_records_committed_changes_once_and_keeps_the_latest_thirty() {
             .await
             .1,
         json!({
-            "completed_ids": [], "activity": []
+            "version": 1, "completed_ids": [], "activity": []
         })
     );
 
@@ -285,7 +286,7 @@ async fn an_activity_insert_failure_rolls_back_the_profile_write() {
             .await
             .1,
         json!({
-            "completed_ids": [], "activity": []
+            "version": 1, "completed_ids": [], "activity": []
         })
     );
 }

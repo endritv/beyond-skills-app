@@ -181,6 +181,7 @@ mod tests {
     fn sample() -> (Catalog, Profile, Step) {
         let catalog = Catalog::load().unwrap();
         let profile = serde_json::from_value(json!({
+            "name": "Example Learner",
             "goal_id": "inventory-api",
             "experience_years": 3,
             "skills": [{"id": 14, "level": 1}, {"id": 92, "level": 3}],
@@ -219,6 +220,7 @@ mod tests {
                 assert_eq!(request["stream"], false);
                 assert_eq!(request["format"]["required"], json!(["exercise", "check"]));
                 let prompt = request["prompt"].as_str().unwrap();
+                assert!(!prompt.contains("Example Learner"));
                 let (_, context) = prompt.split_once("\nLearner and step context: ").unwrap();
                 let context: Value = serde_json::from_str(context).unwrap();
                 assert_eq!(context["experience_years"], 3);

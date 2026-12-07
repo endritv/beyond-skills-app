@@ -13,6 +13,13 @@ let profileId = readProfileID();
 let snapshot;
 let selectedId;
 let draft;
+let roster = [];
+let rosterRequest = 0;
+let rosterLoad = "idle";
+let journal;
+let journalRequest = 0;
+let journalLoad = "idle";
+let nameTouched = false;
 let editing = false;
 let busy = false;
 let conflict = false;
@@ -70,6 +77,9 @@ function setBusy(value) {
   ui.recover.disabled = value;
   ui["profile-fields"].disabled = value || conflict;
   ui["toggle-editor"].disabled = value || conflict;
+  ui["open-developer-picker"].disabled = value;
+  ui["new-developer"].disabled = value;
+  renderRoster();
   for (const button of ui.workspace.querySelectorAll("[data-request]")) {
     button.disabled = value || conflict;
   }
@@ -91,12 +101,13 @@ async function request(path, method = "GET", payload) {
   return data;
 }
 
-function profilePath() {
-  return "/profiles/" + encodeURIComponent(profileId);
+function profilePath(id = profileId) {
+  return "/profiles/" + encodeURIComponent(id);
 }
 
 function freshProfile() {
   return {
+    name: "",
     goal_id: catalog.goals[0].id,
     experience_years: 0,
     skills: [],
@@ -112,19 +123,24 @@ async function boot() {
     catalog = await request("/catalog");
     skillNames = new Map(catalog.skills.map((skill) => [skill.id, skill.name]));
     skillsById = new Map(catalog.skills.map((skill) => [skill.id, skill]));
-    ui.goal.replaceChildren(...catalog.goals.map((goal) => el("option", { value: goal.id }, goal.name)));
-    if (profileId) snapshot = await request(profilePath());
+    renderGoalOptions();
+    ui["open-developer-picker"].hidden = false;
+    refreshRoster();
+    if (profileId) {
+      snapshot = await request(profilePath());
+      refreshJournal();
+    }
     renderWorkspace();
     if (!snapshot) openEditor();
   } catch (error) {
     ui["route-content"].replaceChildren(el("p", { class: "empty" }, "Your route could not load."));
     if (error.status === 404 && profileId && catalog) {
+      saveProfileID(null);
       notice("This browser’s saved profile could not be found.", "Start a new profile", () => {
-        saveProfileID(null);
         renderWorkspace();
         openEditor();
         notice();
-        ui.goal.focus();
+        ui["developer-name"].focus();
       });
     } else {
       notice("Could not reach the learning planner. " + error.message, "Try again", boot);
@@ -136,15 +152,172 @@ async function boot() {
 
 function openEditor() {
   draft = snapshot ? structuredClone(snapshot.profile) : freshProfile();
+  ui["developer-name"].value = snapshot ? developerName(snapshot) : "";
+  ui["developer-name"].setCustomValidity("");
+  nameTouched = false;
   ui.goal.value = draft.goal_id;
   ui.years.value = draft.experience_years;
   ui["skill-search"].value = "";
   ui["build-route"].textContent = snapshot ? "Rebuild route" : "Build route";
   ui["try-example"].hidden = Boolean(snapshot);
+  ui["cancel-new-developer"].hidden = Boolean(snapshot) || !profileId;
   editing = true;
+  renderGoalPreview();
   renderSelections();
   renderSearch();
   renderEditorState();
+}
+
+function developerName(developer) {
+  return developer.profile.name || roster.find(({ id }) => id === developer.id)?.name || "";
+}
+
+function renderDeveloperState() {
+  ui["active-developer"].textContent = snapshot
+    ? developerName(snapshot) || "Saved developer"
+    : "New developer";
+}
+
+function renderGoalOptions() {
+  const groups = new Map();
+  for (const goal of catalog.goals) {
+    if (!groups.has(goal.category)) groups.set(goal.category, []);
+    groups.get(goal.category).push(el("option", { value: goal.id }, goal.name));
+  }
+  ui.goal.replaceChildren(...[...groups].map(([category, options]) =>
+    el("optgroup", { label: category }, ...options),
+  ));
+}
+
+function renderGoalPreview(animate = false) {
+  const preview = ui["goal-preview"];
+  const goal = catalog.goals.find(({ id }) => id === ui.goal.value);
+  preview.replaceChildren();
+  if (!goal) return;
+  preview.append(
+    el("p", { class: "preview-description" }, goal.description),
+    el("p", { class: "preview-label" }, "Target skills at working level"),
+    el("ul", { class: "preview-skills" }, ...goal.targets.map((id) => el("li", {}, skillNames.get(id) || String(id)))),
+  );
+  if (animate && !prefersReducedMotion()) {
+    preview.getAnimations().forEach((animation) => animation.cancel());
+    preview.animate(
+      [{ opacity: .55, transform: "translateY(4px)" }, { opacity: 1, transform: "translateY(0)" }],
+      { duration: 185, easing: "ease-out" },
+    );
+  }
+}
+
+function renderRoster() {
+  const container = ui["developer-roster"];
+  if (!ui["developer-picker"].open) return;
+  ui["picker-draft-note"].hidden = !editing || !snapshot;
+  if (rosterLoad === "loading") {
+    container.replaceChildren(el("p", { class: "picker-note", role: "status" }, "Loading saved developers…"));
+    return;
+  }
+  if (rosterLoad === "error") {
+    container.replaceChildren(el("p", { class: "picker-note", role: "status" }, "Could not load saved developers."),
+      action("Retry developer list", refreshRoster, "quiet"));
+    return;
+  }
+  if (!roster.length) {
+    container.replaceChildren(el("p", { class: "picker-note" }, "No saved developers yet."));
+    return;
+  }
+  const list = el("ul", { class: "developer-list" });
+  const names = new Map();
+  for (const { name } of roster) {
+    const key = name.toLocaleLowerCase();
+    names.set(key, (names.get(key) || 0) + 1);
+  }
+  for (const developer of roster) {
+    const current = snapshot?.id === developer.id;
+    const destination = catalog.goals.find(({ id }) => id === developer.goal_id);
+    const duplicate = names.get(developer.name.toLocaleLowerCase()) > 1;
+    const label = duplicate ? developer.name + " (" + developer.id.slice(-8) + ")" : developer.name;
+    const descriptionID = "developer-goal-" + developer.id;
+    const button = action(label, () => {
+      if (current) {
+        ui["developer-picker"].close();
+      } else {
+        switchDeveloper(developer.id);
+      }
+    }, "roster", {
+      "aria-label": "Switch to " + label,
+      "aria-current": current ? "true" : undefined,
+      "aria-describedby": descriptionID,
+    });
+    const description = destination?.name || developer.goal_id;
+    button.disabled = busy;
+    list.append(el("li", { class: "developer-entry" }, button,
+      el("span", { id: descriptionID, class: "developer-goal" }, current ? description + " (current)" : description)));
+  }
+  container.replaceChildren(list);
+}
+
+async function refreshRoster() {
+  const requestID = ++rosterRequest;
+  rosterLoad = "loading";
+  renderRoster();
+  try {
+    const result = await request("/profiles");
+    if (rosterRequest !== requestID) return;
+    roster = result.profiles;
+    rosterLoad = "ready";
+    renderDeveloperState();
+    if (editing && snapshot && !nameTouched && !ui["developer-name"].value) {
+      ui["developer-name"].value = developerName(snapshot);
+    }
+  } catch {
+    if (rosterRequest !== requestID) return;
+    rosterLoad = "error";
+  }
+  renderRoster();
+}
+
+function resetDeveloperView() {
+  selectedId = undefined;
+  coach = null;
+  conflict = false;
+  editing = false;
+  journalRequest++;
+  journal = undefined;
+  journalLoad = "idle";
+  ui.journal.open = false;
+  ui["route-changes"].replaceChildren();
+}
+
+async function switchDeveloper(id) {
+  if (busy) return;
+  setBusy(true);
+  ui["developer-picker"].close();
+  notice();
+  try {
+    const loaded = await request(profilePath(id));
+    resetDeveloperView();
+    snapshot = loaded;
+    saveProfileID(loaded.id);
+    renderWorkspace();
+    refreshJournal();
+    announce("Loaded " + (developerName(loaded) || "saved developer") + ".");
+    ui["route-title"].focus();
+  } catch (error) {
+    notice("Could not load the selected developer. " + error.message, "Try again", () => switchDeveloper(id));
+  } finally {
+    setBusy(false);
+    if (!ui.notice.hidden) ui.recover.focus();
+  }
+}
+
+function startDeveloper() {
+  ui["developer-picker"].close();
+  resetDeveloperView();
+  snapshot = undefined;
+  renderWorkspace();
+  openEditor();
+  notice();
+  ui["developer-name"].focus();
 }
 
 function renderEditorState() {
@@ -290,7 +463,9 @@ function renderRoute() {
       el("span", {}, minutesLabel(totalMinutes) + " total practice"),
       el("strong", { id: "quest-xp" }, xp + " XP"),
     ),
-    el("progress", { value: completed.length, max: steps.length, "aria-label": "Completed practice steps" }),
+    el("progress", { class: "sr-only", value: completed.length, max: steps.length, "aria-label": "Completed practice steps" }),
+    el("div", { class: "progress-meter", "aria-hidden": "true" },
+      el("span", { id: "progress-fill", style: "transform:scaleX(" + (completed.length / steps.length) + ")" })),
   );
   const stepIds = new Set(steps.map(({ id }) => id));
   if (!stepIds.has(selectedId)) selectedId = nextID ?? steps[0].id;
@@ -461,8 +636,10 @@ function renderNext() {
 function renderWorkspace() {
   ui.setup.hidden = false;
   ui["setup-link"].hidden = !snapshot;
+  renderDeveloperState();
   renderRoute();
   renderNext();
+  renderJournal();
   renderEditorState();
   ui["profile-summary"].replaceChildren();
   if (snapshot) {
@@ -475,6 +652,133 @@ function renderWorkspace() {
       if (values.length) list.append(el("dt", {}, label), el("dd", {}, values.map((id) => skillNames.get(id)).join(", ")));
     }
     ui["profile-summary"].append(list);
+  }
+}
+
+const activityDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+function activityText(event) {
+  const skill = skillNames.get(event.skill_id) || "Skill";
+  const goal = (id) => catalog.goals.find((item) => item.id === id)?.name || id;
+  const level = (value) => levels[value - 1]?.toLowerCase();
+  switch (event.kind) {
+    case "completed":
+      return "Completed " + skill;
+    case "reopened":
+      return "Reopened " + skill;
+    case "level_changed":
+      if (!event.from_level) return "Recorded " + skill + " at " + level(event.to_level) + " level";
+      if (!event.to_level) return "Removed " + skill + " from known skills";
+      return "Changed " + skill + " from " + level(event.from_level) + " to " + level(event.to_level);
+    case "goal_changed":
+      return "Changed destination from " + goal(event.from_goal) + " to " + goal(event.to_goal);
+    default:
+      return "Updated the profile";
+  }
+}
+
+function journalSection(id, heading, items, empty, ordered = false) {
+  return el("section", { id, class: "journal-section" },
+    el("h3", {}, heading),
+    items.length ? el(ordered ? "ol" : "ul", {}, ...items) : el("p", { class: "field-hint" }, empty),
+  );
+}
+
+function renderJournal() {
+  const container = ui["journal-content"];
+  ui.journal.hidden = !snapshot;
+  container.replaceChildren();
+  if (!snapshot) return;
+  const known = snapshot.profile.skills.map(({ id, level }) =>
+    el("li", {}, el("strong", {}, skillNames.get(id) || String(id)), el("span", {}, levels[level - 1])),
+  );
+  container.append(journalSection("journal-known", "Known skill levels", known, "No known skills recorded."));
+  if (journalLoad === "error") {
+    container.append(el("p", { class: "field-hint", role: "status" }, "Could not load practice history. Your saved route is available."),
+      action("Retry journal", refreshJournal, "quiet"));
+    return;
+  }
+  if (journalLoad === "stale") {
+    const message = editing
+      ? "This profile changed in another tab. Loading the latest route will clear unsaved edits."
+      : "This profile changed in another tab. Load the latest route to see its journal.";
+    container.append(el("p", { class: "field-hint", role: "status" }, message));
+    if (!conflict) container.append(action("Load latest route", loadLatest, "quiet"));
+    return;
+  }
+  if (!journal || journalLoad === "loading") {
+    container.append(el("p", { class: "field-hint", role: "status" }, "Loading practice history…"));
+    return;
+  }
+  const onRoute = new Set(snapshot.steps.map(({ id }) => id));
+  const completed = journal.completed_ids
+    .map((id) => ({ id, name: skillNames.get(id) || String(id) }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map(({ id, name }) => el("li", {}, el("strong", {}, name), el("span", {}, onRoute.has(id) ? "On this route" : "Off this route")));
+  const activity = journal.activity.map((event) => {
+    const date = new Date(event.at);
+    return el("li", {},
+      el("strong", {}, activityText(event)),
+      Number.isNaN(date.getTime()) ? "" : el("time", { datetime: event.at }, activityDate.format(date)),
+    );
+  });
+  container.append(
+    journalSection("journal-completed", "Completed practice across destinations", completed, "No practice completed yet."),
+    journalSection("journal-activity", "Recent activity", activity, "No dated activity recorded yet.", true),
+    el("p", { class: "field-hint journal-baseline" }, "Earlier completions appear in the practice list. Dates appear for activity recorded in this journal."),
+  );
+}
+
+async function refreshJournal() {
+  if (!snapshot) return;
+  const { id, version } = snapshot;
+  const requestID = ++journalRequest;
+  journalLoad = "loading";
+  renderJournal();
+  try {
+    const result = await request(profilePath(id) + "/journal");
+    if (journalRequest !== requestID || snapshot?.id !== id || snapshot.version !== version) return;
+    if (result.version !== version) {
+      journal = undefined;
+      journalLoad = "stale";
+    } else {
+      journal = result;
+      journalLoad = "ready";
+    }
+  } catch {
+    if (journalRequest !== requestID || snapshot?.id !== id || snapshot.version !== version) return;
+    journalLoad = "error";
+  }
+  renderJournal();
+}
+
+function prefersReducedMotion() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function animateProgress(previous, updated, skill) {
+  if (prefersReducedMotion() || !previous.steps.length || !updated.steps.length) return;
+  const fraction = ({ steps }) => steps.filter(({ done }) => done).length / steps.length;
+  const xp = ({ steps }) => steps.reduce((sum, step) => sum + (step.done ? step.minutes : 0), 0);
+  const before = fraction(previous);
+  const after = fraction(updated);
+  if (before !== after) {
+    document.getElementById("progress-fill")?.animate(
+      [{ transform: "scaleX(" + before + ")" }, { transform: "scaleX(" + after + ")" }],
+      { duration: 280, easing: "cubic-bezier(.2,.8,.2,1)" },
+    );
+  }
+  if (xp(previous) !== xp(updated)) {
+    document.getElementById("quest-xp")?.animate(
+      [{ transform: "translateY(2px) scale(.95)" }, { transform: "translateY(-3px) scale(1.09)" }, { transform: "none" }],
+      { duration: 260, easing: "ease-out" },
+    );
+  }
+  if (skill !== undefined) {
+    document.getElementById("quest-" + skill)?.animate(
+      [{ outline: "3px solid #ffd484" }, { outline: "3px solid transparent" }],
+      { duration: 320, easing: "ease-out" },
+    );
   }
 }
 
@@ -511,6 +815,7 @@ async function mutation(work, onSuccess, button) {
   } catch (error) {
     if (error.status === 409 && snapshot) {
       conflict = true;
+      if (journalLoad === "stale") renderJournal();
       const message = editing
         ? "The route changed in another session. Load the latest route to continue. Your unsaved edits will be cleared."
         : "The route changed in another session. Load the latest route to continue.";
@@ -526,6 +831,7 @@ async function mutation(work, onSuccess, button) {
 }
 
 async function loadLatest() {
+  if (busy) return;
   setBusy(true);
   try {
     snapshot = await request(profilePath());
@@ -534,6 +840,8 @@ async function loadLatest() {
     conflict = false;
     ui["route-changes"].replaceChildren();
     renderWorkspace();
+    refreshJournal();
+    refreshRoster();
     notice();
     announce("Latest route loaded.");
     ui["route-title"].focus();
@@ -556,6 +864,9 @@ function saveRoute(profile, button) {
     coach = null;
     renderWorkspace();
     showChanges(previous, updated);
+    if (previous) animateProgress(previous, updated);
+    refreshJournal();
+    refreshRoster();
     announce(previous ? "Route rebuilt." : "Route built.");
     if (!previous) saveProfileID(updated.id);
     ui["route-title"].focus();
@@ -563,6 +874,7 @@ function saveRoute(profile, button) {
 }
 
 function updateProgress(step) {
+  const previous = snapshot;
   const button = document.getElementById("progress-" + step.id);
   return mutation(
     () => request(profilePath() + "/progress", "PUT", {
@@ -574,6 +886,8 @@ function updateProgress(step) {
       if (updated.next_id !== snapshot.next_id) coach = null;
       snapshot = updated;
       renderWorkspace();
+      animateProgress(previous, updated, step.id);
+      refreshJournal();
       announce(step.done ? "Completion cleared for " + step.name + "." : step.name + " marked done. " + step.minutes + " XP earned.");
     },
     button,
@@ -603,6 +917,7 @@ async function askCoach(step) {
   } catch (error) {
     if (error.status === 409) {
       conflict = true;
+      if (journalLoad === "stale") renderJournal();
       const message = editing
         ? "The route changed. Load the latest route before asking the coach again. Your unsaved edits will be cleared."
         : "The route changed. Load the latest route before asking the coach again.";
@@ -619,14 +934,28 @@ async function askCoach(step) {
 }
 
 ui.recover.addEventListener("click", () => recovery?.());
+ui["open-developer-picker"].addEventListener("click", () => {
+  ui["developer-picker"].showModal();
+  ui["close-developer-picker"].focus();
+  refreshRoster();
+});
+ui["close-developer-picker"].addEventListener("click", () => ui["developer-picker"].close());
+ui["new-developer"].addEventListener("click", startDeveloper);
+ui["cancel-new-developer"].addEventListener("click", () => switchDeveloper(profileId));
 ui["toggle-editor"].addEventListener("click", () => {
   if (editing) {
     editing = false;
     renderEditorState();
   } else {
     openEditor();
-    ui.goal.focus();
+    ui["developer-name"].focus();
   }
+});
+ui.goal.addEventListener("change", () => renderGoalPreview(true));
+ui["developer-name"].addEventListener("input", () => {
+  const input = ui["developer-name"];
+  nameTouched = true;
+  input.setCustomValidity(input.value && !input.value.trim() ? "Enter a developer name." : "");
 });
 ui["skill-search"].addEventListener("input", renderSearch);
 ui["skill-search"].addEventListener("keydown", (event) => {
@@ -634,6 +963,9 @@ ui["skill-search"].addEventListener("keydown", (event) => {
 });
 ui["profile-form"].addEventListener("submit", (event) => {
   event.preventDefault();
+  const name = ui["developer-name"].value.trim();
+  if (!snapshot?.profile.name && snapshot && name === developerName(snapshot)) delete draft.name;
+  else draft.name = name;
   draft.goal_id = ui.goal.value;
   draft.experience_years = ui.years.valueAsNumber;
   saveRoute(draft, ui["build-route"]);
@@ -645,6 +977,7 @@ ui["try-example"].addEventListener("click", () => {
   if (destination) example.goal_id = destination.id;
   if (known) example.skills.push({ id: known.id, level: 2 });
   example.experience_years = 2;
+  example.name = ui["developer-name"].value.trim() || "Inventory API example";
   saveRoute(example, ui["try-example"]);
 });
 

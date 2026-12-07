@@ -20,15 +20,15 @@ All API responses are JSON. The browser saves only its generated profile ID. The
 - `POST /api/profiles/{id}/coach` returns `{source,exercise,check}`. Source is `model` or `fallback`. A completed path returns 409.
 - A profile has `{goal_id,experience_years,skills:[{id,level}],added:[id],excluded:[id]}`. A snapshot has `{id,version,profile,steps,next_id}`. Steps have `{id,name,reason,exercise,minutes,done}`. Errors have `{error}`.
 
-## Build boundaries
-
 ### Returning developer contract
 
 The profile accepts an optional `name` (1–60 trimmed characters when set). Older clients may omit it. The local roster at `GET /api/profiles` returns `{profiles:[{id,name,goal_id}]}` with a display label for every saved developer. The catalog adds `category` (Role, Project or Stack), `description` and `targets` (skill IDs) to each goal.
 
-`GET /api/profiles/{id}/journal` returns `{completed_ids:[id],activity:[{at,kind,skill_id?,from_level?,to_level?,from_goal?,to_goal?}]}`. The latest 30 events appear newest first. Event kinds are `completed`, `reopened`, `level_changed` and `goal_changed`. Levels may be absent on either side of a change. Each successful write commits its events and state together. Earlier releases supply a completion baseline without historical dates. See the [user flows](user-flows.md).
+`GET /api/profiles/{id}/journal` returns `{version,completed_ids:[id],activity:[{at,kind,skill_id?,from_level?,to_level?,from_goal?,to_goal?}]}`. The latest 30 events appear newest first. Event kinds are `completed`, `reopened`, `level_changed` and `goal_changed`. Levels may be absent on either side of a change. The browser checks the journal revision against the loaded profile before showing its contents. Each successful write commits its events and state together. Earlier releases supply a completion baseline without historical dates. See the [user flows](user-flows.md).
 
-One Rust 2024 binary serves Axum routes and embedded HTML, CSS and JavaScript. A pure planner handles graph traversal and exercises. SQLite stores profiles and completed skill IDs. HTTP handlers own validation, version conflicts and response codes. A separate Ollama adapter owns the bounded network call and parses its result. CI exercises the real router, SQLite and a controlled model endpoint. The demo uses a real local model for the success case.
+## Build boundaries
+
+One Rust 2024 binary serves Axum routes and embedded HTML, CSS and JavaScript. A pure planner handles graph traversal and exercises. SQLite stores profiles, completed skill IDs and the journal. HTTP handlers own validation, version conflicts and response codes. A separate Ollama adapter owns the bounded network call and parses its result. CI exercises the real router, SQLite and a controlled model endpoint. The demo uses a real local model for the success case.
 
 ## Architecture decisions
 
@@ -42,4 +42,4 @@ Ollama receives the next skill, goal, experience, existing skills and practice b
 
 ## Verification
 
-The planner tests cover all three destination orders, shared prerequisites, exclusions, levels and returning completions. Router tests cover concurrent writers, process reopen, profile isolation and model failure. A Chromium test drives the same controls as a learner, including two tabs and a phone-sized viewport. GitHub Actions runs these on pushes and pull requests. [GitHub's Rust CI guide](https://docs.github.com/en/actions/tutorials/build-and-test-code/rust)
+The planner tests cover all 17 destination orders, shared prerequisites, exclusions, levels and returning completions. Router tests cover concurrent writers, process reopen, profile isolation and model failure. A Chromium test drives the same controls as a learner, including two tabs and a phone-sized viewport. GitHub Actions runs these on pushes and pull requests. [GitHub's Rust CI guide](https://docs.github.com/en/actions/tutorials/build-and-test-code/rust)

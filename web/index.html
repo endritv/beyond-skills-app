@@ -12,7 +12,10 @@
     <a class="skip-link" href="#main">Skip to main content</a>
     <header class="site-header shell">
       <div class="wordmark"><span class="brand-mark" aria-hidden="true"><i></i></span>Switchyard</div>
-      <span class="site-label">Developer skill quests</span>
+      <div class="developer-nav">
+        <span id="active-developer" class="site-label">Developer skill quests</span>
+        <button type="button" class="button button-small" id="open-developer-picker" aria-haspopup="dialog" hidden>Switch developer</button>
+      </div>
     </header>
     <main id="main" class="shell">
       <section class="hero" aria-labelledby="page-title">
@@ -39,6 +42,10 @@
           <div id="route-progress"></div>
           <div id="route-content"><p class="empty">Loading the skill catalog…</p></div>
           <div id="route-changes"></div>
+          <details id="journal" class="journal" hidden>
+            <summary>Skill journal</summary>
+            <div id="journal-content"></div>
+          </details>
         </section>
 
         <aside class="sidebar" aria-label="Route controls">
@@ -56,8 +63,13 @@
             <form id="profile-form">
               <fieldset id="profile-fields">
                 <div class="field">
+                  <label for="developer-name">Developer name</label>
+                  <input id="developer-name" type="text" maxlength="60" autocomplete="off" required>
+                </div>
+                <div class="field">
                   <label for="goal">Destination</label>
                   <select id="goal" required></select>
+                  <div id="goal-preview" class="goal-preview" aria-live="polite"></div>
                 </div>
                 <div class="field">
                   <label for="years">Years of experience</label>
@@ -72,6 +84,7 @@
                 <div class="form-actions">
                   <button class="button button-main" type="submit" id="build-route">Build route</button>
                   <button class="button button-quiet" type="button" id="try-example">Try example</button>
+                  <button class="button button-quiet" type="button" id="cancel-new-developer" hidden>Cancel new developer</button>
                 </div>
               </fieldset>
             </form>
@@ -79,5 +92,15 @@
         </aside>
       </div>
     </main>
+    <dialog id="developer-picker" class="developer-picker" aria-labelledby="developer-picker-title">
+      <div class="picker-head">
+        <h2 id="developer-picker-title">Choose a developer</h2>
+        <button type="button" id="close-developer-picker" class="button button-small">Close</button>
+      </div>
+      <p class="picker-note">Profiles saved on this computer.</p>
+      <p id="picker-draft-note" class="picker-note" hidden>Switching developers discards unsaved edits.</p>
+      <div id="developer-roster"></div>
+      <button type="button" id="new-developer" class="button button-main">New developer</button>
+    </dialog>
   </body>
 </html>
