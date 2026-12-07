@@ -69,66 +69,49 @@ fn api_defaults(api: Router) -> Router {
 }
 
 fn with_assets(api: Router) -> Router {
+    const SCRIPT: &str = "text/javascript; charset=utf-8";
+    const CSS: &str = "text/css; charset=utf-8";
     let mut router = Router::new()
         .route(
             "/",
             get(|| async { Html(include_str!("../web/index.html")) }),
         )
         .route(
-            "/app.js",
+            "/images/night-yard.webp",
             get(|| async {
                 (
-                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-                    include_str!("../web/app.js"),
-                )
-            }),
-        )
-        .route(
-            "/style.css",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-                    include_str!("../web/style.css"),
-                )
-            }),
-        )
-        .route(
-            "/account.js",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-                    include_str!("../web/account.js"),
-                )
-            }),
-        )
-        .route(
-            "/starting-skills.js",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-                    include_str!("../web/starting-skills.js"),
-                )
-            }),
-        )
-        .route(
-            "/character.js",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-                    include_str!("../web/character.js"),
-                )
-            }),
-        )
-        .route(
-            "/learning.js",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-                    include_str!("../web/learning.js"),
+                    [(header::CONTENT_TYPE, "image/webp")],
+                    include_bytes!("../web/images/night-yard.webp").as_slice(),
                 )
             }),
         )
         .nest("/api", api);
+
+    for (path, content_type, content) in [
+        ("/app.js", SCRIPT, include_str!("../web/app.js")),
+        ("/account.js", SCRIPT, include_str!("../web/account.js")),
+        ("/character.js", SCRIPT, include_str!("../web/character.js")),
+        ("/landing.js", SCRIPT, include_str!("../web/landing.js")),
+        ("/learning.js", SCRIPT, include_str!("../web/learning.js")),
+        (
+            "/starting-skills.js",
+            SCRIPT,
+            include_str!("../web/starting-skills.js"),
+        ),
+        ("/style.css", CSS, include_str!("../web/style.css")),
+        ("/auth.css", CSS, include_str!("../web/auth.css")),
+        ("/icons.css", CSS, include_str!("../web/icons.css")),
+        (
+            "/icons-LICENSE.txt",
+            "text/plain; charset=utf-8",
+            include_str!("../web/icons-LICENSE.txt"),
+        ),
+    ] {
+        router = router.route(
+            path,
+            get(move || async move { ([(header::CONTENT_TYPE, content_type)], content) }),
+        );
+    }
 
     for &(path, bytes) in CHARACTER_ART {
         router = router.route(

@@ -191,6 +191,10 @@ async function boot() {
     } catch (error) {
       if (error.status !== 404) throw error;
     }
+    for (const link of document.querySelectorAll("[data-offline-label]")) {
+      link.textContent = link.dataset.offlineLabel;
+      link.href = "#setup-title";
+    }
     offerAccountSite();
     ui["open-developer-picker"].hidden = false;
     refreshRoster();
@@ -1705,83 +1709,4 @@ ui["try-example"].addEventListener("click", () => {
   saveRoute(example, ui["try-example"]);
 });
 
-function drawWorld() {
-  const canvas = ui.world;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  function paint(color, x, y, width, height) {
-    ctx.fillStyle = color;
-    ctx.fillRect(x, y, width, height);
-  }
-  function mountain(center, top, halfWidth, color, light) {
-    for (let x = center - halfWidth; x < center + halfWidth; x += 2) {
-      const distance = Math.abs(x - center) / halfWidth;
-      const y = top + Math.floor(distance * (84 - top) / 2) * 2;
-      paint(color, x, y, 2, 86 - y);
-      if (x <= center && y < top + 13) paint(light, x, y, 2, Math.min(6, 14 - (y - top)));
-    }
-  }
-  paint("#252747", 0, 0, 200, 116);
-  paint("#383255", 0, 25, 200, 61);
-  paint("#514064", 0, 43, 200, 43);
-  paint("#73516a", 0, 58, 200, 28);
-  for (const [x, y] of [[11,18],[23,37],[39,16],[48,27],[77,12],[88,24],[104,16],[120,31],[135,13],[176,13],[185,31],[194,7]]) {
-    paint("#a696a8", x, y, 1, 1);
-  }
-  for (const [width, y, height] of [[12, 17, 2], [18, 19, 2], [22, 21, 13], [18, 34, 3], [12, 37, 2]]) {
-    paint("#ffdc87", 157 - Math.floor(width / 2), y, width, height);
-  }
-  paint("#e29d77", 146, 32, 22, 2);
-  paint("#73516a", 139, 35, 36, 1);
-  paint("#9a6680", 9, 48, 27, 2);
-  paint("#9a6680", 17, 46, 15, 2);
-  paint("#9a6680", 101, 51, 23, 2);
-  paint("#9a6680", 115, 53, 21, 2);
-  mountain(30, 50, 42, "#3e3557", "#967389");
-  mountain(73, 30, 47, "#414064", "#c0a1a4");
-  mountain(103, 48, 37, "#4d4766", "#a78495");
-  mountain(158, 50, 47, "#413a5a", "#a98291");
-  mountain(187, 55, 31, "#4e4261", "#a98291");
-  paint("#34354d", 0, 82, 200, 10);
-  paint("#242740", 0, 91, 200, 25);
-  for (const [x, y, h] of [[2,80,11],[12,73,17],[27,78,12],[38,77,13],[158,77,16],[180,71,22],[190,75,18]]) {
-    paint("#252a42", x + 2, y, 2, h);
-    paint("#252a42", x + 1, y + 3, 4, h - 5);
-    paint("#252a42", x, y + 6, 6, h - 8);
-  }
-  paint("#97736b", 0, 97, 200, 2);
-  paint("#665267", 0, 103, 200, 1);
-  for (let x = 2; x < 200; x += 8) paint("#7a5761", x, 99, 4, 5);
-
-  // Carriage, engine and the headlight are drawn on the same pixel grid as the terrain.
-  paint("#161a30", 47, 92, 91, 5);
-  paint("#573b55", 48, 77, 36, 15);
-  paint("#af746f", 49, 77, 34, 2);
-  paint("#9f6370", 46, 75, 40, 2);
-  for (let x = 52; x < 80; x += 9) paint("#ffce78", x, 81, 5, 4);
-  paint("#af746f", 49, 88, 34, 1);
-  paint("#a95767", 90, 75, 39, 17);
-  paint("#d07b71", 90, 74, 39, 3);
-  paint("#ffbd75", 90, 88, 42, 2);
-  paint("#a95767", 90, 69, 16, 9);
-  paint("#e1a383", 88, 66, 20, 3);
-  paint("#ffe194", 95, 71, 7, 7);
-  paint("#1c2237", 117, 69, 6, 9);
-  paint("#ac7886", 116, 68, 8, 2);
-  paint("#fcd981", 129, 79, 4, 7);
-  paint("#e7ac78", 133, 80, 3, 4);
-  paint("#8c626a", 136, 81, 7, 2);
-  for (const x of [52, 74, 94, 105, 119]) {
-    paint("#161a30", x, 91, 8, 5);
-    paint("#bb8581", x + 2, 93, 4, 2);
-  }
-  paint("#9f789c", 120, 62, 5, 2);
-  paint("#9f789c", 123, 59, 5, 2);
-  paint("#9f789c", 128, 57, 7, 2);
-  paint("#9f789c", 133, 54, 10, 2);
-  paint("#554562", 0, 109, 200, 1);
-  for (let x = 3; x < 200; x += 13) paint("#554562", x, 112 + (x % 3), 4, 1);
-}
-
-drawWorld();
 boot();

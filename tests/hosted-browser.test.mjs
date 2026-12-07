@@ -80,10 +80,15 @@ async function selectCharacter(page, id) {
   await picker.waitFor({ state: "hidden" });
 }
 
-async function submitRegistration(page, account) {
+async function fillRegistration(page, account) {
   await page.getByLabel("Display name").fill(account.name);
   await page.getByLabel("Email").fill(account.email);
-  await page.getByLabel("Password").fill(account.password);
+  await page.getByLabel("Password", { exact: true }).fill(account.password);
+  await page.getByLabel("Confirm password", { exact: true }).fill(account.password);
+}
+
+async function submitRegistration(page, account) {
+  await fillRegistration(page, account);
   await button(page, "Create account").tap();
 }
 
@@ -95,7 +100,7 @@ async function register(page, account, character = "cartographer-male") {
 
 async function login(page, account) {
   await page.getByLabel("Email").fill(account.email);
-  await page.getByLabel("Password").fill(account.password);
+  await page.getByLabel("Password", { exact: true }).fill(account.password);
   await button(page.locator("#account-dialog"), "Sign in").tap();
   await page.locator("#active-developer").getByText(account.name, { exact: true }).waitFor();
 }
@@ -157,10 +162,7 @@ test("a first choice saved in another tab can finish onboarding without replacin
   await pending.goto(origin);
   await startMap(pending);
   const run = randomUUID();
-  await pending.getByLabel("Display name").fill("Workshop learner");
-  await pending.getByLabel("Email").fill(run + "@example.test");
-  await pending.getByLabel("Password").fill(run);
-  await button(pending, "Create account").tap();
+  await submitRegistration(pending, { name: "Workshop learner", email: run + "@example.test", password: run });
   const picker = characterPicker(pending);
   const candidate = picker.locator('input[value="archivist-female"]');
   await candidate.check();
@@ -520,7 +522,7 @@ test("switching developer accounts replaces private workspace data in every tab 
 
   await openSwitchDialog();
   await accountDialog.getByLabel("Email").fill(second.email);
-  await accountDialog.getByLabel("Password").fill("incorrect-test-password");
+  await accountDialog.getByLabel("Password", { exact: true }).fill("incorrect-test-password");
   await button(accountDialog, "Sign in").tap();
   await accountDialog.getByText("Email or password is incorrect.", { exact: true }).waitFor();
   assert.equal((await (await page.request.get(origin + "/api/auth/me")).json()).user.email, first.email);
@@ -587,10 +589,7 @@ test("character onboarding keeps a pending map, loads every portrait and follows
   await page.goto(origin);
   const run = randomUUID();
   await startMap(page);
-  await page.getByLabel("Display name").fill("Portrait learner " + run.slice(0, 6));
-  await page.getByLabel("Email").fill("portrait-" + run + "@example.test");
-  await page.getByLabel("Password").fill(run);
-  await button(page, "Create account").tap();
+  await submitRegistration(page, { name: "Portrait learner " + run.slice(0, 6), email: "portrait-" + run + "@example.test", password: run });
 
   const picker = characterPicker(page);
   await picker.getByRole("heading", { name: "Choose your character", exact: true }).waitFor();
@@ -1562,4 +1561,185 @@ test("a missed check offers skill-specific fallback practice without changing ro
   await learning.getByText("Knowledge check: Passed (2 attempts)", { exact: true }).waitFor();
   assert.equal(await practice.isVisible(), false);
   assert.deepEqual(await (await page.request.get(path)).json(), before);
+});
+
+test("registration validates confirmation in the browser and sends only account credentials", {
+  timeout: 60_000,
+  skip: !databaseUrl && !baseUrl ? "set TEST_DATABASE_URL or SWITCHYARD_TEST_URL for the account edition" : false,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 320, height: 780 }, hasTouch: true, reducedMotion: "reduce" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8_000);
+  const run = randomUUID();
+  const account = { name: "Registration learner", email: "confirm-" + run + "@example.test", password: run };
+  const otherApi = await request.newContext();
+  t.after(() => otherApi.dispose());
+  const other = await seedCharacterAccount(otherApi, origin, "Confirmed co-learner", "archivist-female");
+  const requests = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (request.method() === "POST" && ["/api/auth/register", "/api/auth/login"].includes(pathname)) {
+      requests.push({ pathname, data: request.postDataJSON() });
+    }
+  });
+
+  await page.goto(origin);
+  await startMap(page);
+  const dialog = page.locator("#account-dialog");
+  const name = dialog.getByLabel("Display name", { exact: true });
+  const email = dialog.getByLabel("Email", { exact: true });
+  const password = dialog.getByLabel("Password", { exact: true });
+  const confirmation = dialog.getByLabel("Confirm password", { exact: true });
+  const registerButton = button(dialog, "Create account");
+  const registrationHint = dialog.locator("#account-goal-note");
+  const confirmationError = dialog.locator("#account-confirm-password-error");
+  await confirmation.waitFor();
+  assert.equal(await confirmation.getAttribute("type"), "password");
+  assert.equal(await confirmation.getAttribute("autocomplete"), "new-password");
+  assert.equal(await confirmation.evaluate(element => element.required), true);
+  assert.equal(await name.evaluate(element => element === document.activeElement), true);
+  await checkAccessibility(page);
+
+  await name.fill(account.name);
+  await email.fill("missing-at-sign");
+  await password.fill(account.password);
+  await confirmation.fill(account.password);
+  await registerButton.press("Enter");
+  await dialog.getByText("Enter a valid email address.", { exact: true }).waitFor();
+  assert.equal(await email.getAttribute("aria-invalid"), "true");
+  assert.equal(await email.evaluate(element => element === document.activeElement), true);
+  assert.equal(requests.length, 0);
+
+  await email.fill(account.email);
+  await confirmation.fill("This password does not match");
+  await registerButton.press("Enter");
+  await confirmationError.getByText("Passwords do not match.", { exact: true }).waitFor();
+  assert.equal(await confirmation.getAttribute("aria-invalid"), "true");
+  assert.equal(await confirmation.getAttribute("aria-describedby"), "account-confirm-password-error");
+  assert.equal(await confirmation.evaluate(element => element === document.activeElement), true);
+  assert.equal(requests.length, 0);
+  assert.equal((await (await page.request.get(origin + "/api/auth/me")).json()).user, null);
+
+  await button(dialog, "Use an existing account").tap();
+  assert.equal(await confirmation.isVisible(), false);
+  assert.equal(await confirmation.isDisabled(), true);
+  assert.equal(await confirmation.evaluate(element => element.required), false);
+  assert.equal(await confirmationError.isVisible(), false);
+  assert.equal(await email.inputValue(), account.email);
+  assert.equal(await password.inputValue(), "");
+  assert.equal(await password.getAttribute("autocomplete"), "current-password");
+  assert.equal(await email.evaluate(element => element === document.activeElement), true);
+  assert.match(await registrationHint.innerText(), /Inventory API/);
+
+  await button(dialog, "Create an account").tap();
+  await confirmation.waitFor();
+  assert.equal(await confirmation.inputValue(), "");
+  assert.equal(await name.inputValue(), "");
+  assert.equal(await confirmationError.isVisible(), false);
+  assert.match(await registrationHint.innerText(), /Inventory API/);
+  await fillRegistration(page, account);
+  await confirmation.press("Enter");
+  await selectCharacter(page, "cartographer-female");
+  await page.getByRole("heading", { name: "Starting point", exact: true }).waitFor();
+  assert.equal(await page.getByLabel("Destination").inputValue(), "inventory-api");
+  assert.deepEqual(requests, [{ pathname: "/api/auth/register", data: account }]);
+
+  await button(page, "Sign out").tap();
+  await page.locator("#open-account").tap();
+  assert.equal(await confirmation.isVisible(), false);
+  assert.equal(await email.inputValue(), "");
+  assert.equal(await password.inputValue(), "");
+  await login(page, account);
+  await portrait(page, "Cartographer, Female").waitFor();
+
+  await button(page, "Switch developer").tap();
+  await dialog.getByRole("heading", { name: "Switch developer", exact: true }).waitFor();
+  assert.equal(await confirmation.isVisible(), false);
+  assert.equal(await confirmation.isDisabled(), true);
+  assert.equal(await button(dialog, "Create an account").isVisible(), false);
+  await login(page, other);
+  await portrait(page, "Archivist, Female").waitFor();
+  assert.deepEqual(requests, [
+    { pathname: "/api/auth/register", data: account },
+    { pathname: "/api/auth/login", data: { email: account.email, password: account.password } },
+    { pathname: "/api/auth/login", data: { email: other.email, password: other.password } },
+  ]);
+});
+
+test("the signed-out landing page lets keyboard and phone learners reach the map directory", {
+  timeout: 45_000,
+  skip: !databaseUrl && !baseUrl ? "set TEST_DATABASE_URL or SWITCHYARD_TEST_URL for the account edition" : false,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const desktopContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "no-preference" });
+  const mobileContext = await browser.newContext({ viewport: { width: 320, height: 780 }, hasTouch: true, reducedMotion: "reduce" });
+  const desktop = await desktopContext.newPage();
+  const mobile = await mobileContext.newPage();
+  const directoryFocus = (page) => page.waitForFunction(() => document.activeElement.id === "map-directory-title");
+  const browseCta = (page) => page.locator("#browse-learning-maps")
+    .and(page.getByRole("link", { name: "Browse learning maps", exact: true }));
+  const runningScenery = () => [".hero-effects", ".pixel-backdrop"].map(selector =>
+    document.querySelector(selector).getAnimations({ subtree: true }).some(animation => animation.playState === "running"));
+  const inspectLanding = async (page) => {
+    page.setDefaultTimeout(8_000);
+    await page.goto(origin);
+    const header = page.getByRole("banner");
+    const footer = page.getByRole("contentinfo");
+    await header.getByText("Switchyard", { exact: true }).waitFor();
+    await button(header, "Sign in").waitFor();
+    await footer.getByRole("link", { name: "Project on GitHub", exact: true }).waitFor();
+    const illustration = page.locator("img#world");
+    await illustration.waitFor();
+    const url = await illustration.evaluate(async (image) => {
+      await image.decode();
+      if (image.naturalWidth === 0) throw new Error("The landing illustration has no pixels");
+      return image.currentSrc;
+    });
+    assert.equal(new URL(url).pathname, "/images/night-yard.webp");
+  };
+
+  await desktop.bringToFront();
+  await inspectLanding(desktop);
+  const footer = desktop.getByRole("contentinfo");
+  await desktop.waitForFunction((selectors) => selectors.every(selector =>
+    document.querySelector(selector).getAnimations({ subtree: true }).some(animation => animation.playState === "running")),
+  [".hero-effects", ".pixel-backdrop"]);
+  await button(desktop, "Pause scenery").press("Enter");
+  await button(desktop, "Resume scenery").waitFor();
+  const resume = button(footer, "Resume background motion");
+  await resume.waitFor();
+  assert.deepEqual(await desktop.evaluate(runningScenery), [false, false]);
+  await desktop.reload();
+  await resume.waitFor();
+  assert.deepEqual(await desktop.evaluate(runningScenery), [false, false]);
+  await resume.press("Enter");
+  await button(footer, "Pause background motion").waitFor();
+  await button(desktop, "Pause scenery").waitFor();
+  assert.deepEqual(await desktop.evaluate(runningScenery), [true, true]);
+  await browseCta(desktop).press("Enter");
+  await directoryFocus(desktop);
+  await desktop.getByLabel("Category").selectOption("Project");
+  await desktop.locator("#map-directory-content .map-card:visible").first().waitFor();
+  await button(desktop, "Clear map filters").press("Enter");
+  assert.equal(await desktop.getByLabel("Category").inputValue(), "");
+  assert.equal(await desktop.getByLabel("Find a map").evaluate(input => document.activeElement === input), true);
+  await footer.getByRole("link", { name: "Back to top", exact: true }).press("Enter");
+  await desktop.waitForFunction(() => location.hash === "#top");
+  await footer.getByRole("link", { name: "Learning maps", exact: true }).press("Enter");
+  await directoryFocus(desktop);
+
+  await mobile.bringToFront();
+  await inspectLanding(mobile);
+  assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth), 320);
+  assert.equal(await mobile.locator("#hero-motion-toggle").isVisible(), false);
+  assert.equal(await mobile.locator("#footer-motion-toggle").isVisible(), false);
+  assert.deepEqual(await mobile.evaluate(runningScenery), [false, false]);
+  await checkAccessibility(mobile);
+  await browseCta(mobile).tap();
+  await directoryFocus(mobile);
 });

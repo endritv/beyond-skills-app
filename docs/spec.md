@@ -62,15 +62,13 @@ All six ranks reuse the character’s starting face and hair. At Epic the clothi
 
 A signed-in developer previews the selected character and current account rank before the first save. Confirmation applies that choice and resumes the pending map or saved route. The picker names the pending map. A failed load offers Retry. A failed save keeps the candidate and pending map. A later character edit can be cancelled. Saving a portrait refreshes other open tabs of the same account while preserving their route edits. An untouched first-choice tab continues with that saved character. A tab with a candidate can keep it or continue with the saved character. Undoing practice below a rank threshold restores the prior uniform, backdrop and frame when no other owned route sustains the rank.
 
-## Returning to practice
-
-### Public landing and account forms
+## Public landing and account forms
 
 A signed-out visitor can browse maps without an account, or sign in from the header. Saving a map carries its destination through registration and character selection. Registration checks the display name, email, password and confirmation before sending a request. Show a field-specific message and focus the first invalid input on submission. Send only name, email and password to the existing registration endpoint. The Rust handler continues to validate the submitted fields. Sign-in and developer switching require email and password. Closing the form clears password entries.
 
 The landing page includes a local pixel-art illustration and self-hosted icons. Ambient movement respects reduced-motion settings and can be paused. At phone widths, the page fits without horizontal scrolling and the next exercise on a saved route stays within reach.
 
-### Route restoration and coaching
+## Returning to practice
 
 The last deliberate navigation wins. A delayed saved-route read may change the screen or remembered route only while its account and navigation are current. On a phone, a saved route offers **Continue practice** in the first viewport. It opens and focuses the first unfinished exercise even if the learner inspected a later station. A finished route offers review.
 

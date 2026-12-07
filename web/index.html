@@ -6,12 +6,16 @@
     <meta name="description" content="Build a developer learning route from the skills you already have.">
     <title>Switchyard · Developer learning planner</title>
     <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/icons.css">
+    <link rel="stylesheet" href="/auth.css">
     <script src="/app.js" defer></script>
+    <script src="/landing.js" defer></script>
   </head>
   <body>
+    <div id="pixel-backdrop" class="pixel-backdrop" aria-hidden="true"><span></span><span></span></div>
     <a class="skip-link" href="#main">Skip to main content</a>
-    <header class="site-header shell">
-      <div class="wordmark"><span class="brand-mark" aria-hidden="true"><i></i></span>Switchyard</div>
+    <header class="site-header shell" id="top">
+      <a class="wordmark" href="#top" aria-label="Switchyard home" data-switchyard-home><span class="brand-mark" aria-hidden="true"><i></i></span>Switchyard</a>
       <div class="developer-nav">
         <div class="account-character">
           <span id="character-avatar-frame" class="character-portrait account-character-portrait" hidden>
@@ -23,13 +27,14 @@
           </div>
         </div>
         <div class="developer-actions">
-          <button type="button" class="button button-small" id="open-map-directory" hidden>Browse maps</button>
+          <a class="button button-quiet guest-map-nav" href="#main" data-browse-maps data-icon="map">Learning maps</a>
+          <button type="button" class="button button-small" id="open-map-directory" data-icon="map" hidden>Browse maps</button>
           <a class="button button-small account-site-link" id="account-site" hidden>Developer accounts</a>
-          <button type="button" class="button button-small" id="open-account" hidden>Sign in</button>
+          <button type="button" class="button button-small" id="open-account" data-icon="login" hidden>Sign in</button>
           <button type="button" class="button button-small" id="switch-developer-account" aria-haspopup="dialog" hidden>Switch developer</button>
           <button type="button" class="button button-small" id="open-character-picker" aria-haspopup="dialog" hidden>Change character</button>
           <button type="button" class="button button-small" id="sign-out" hidden>Sign out</button>
-          <button type="button" class="button button-small" id="open-developer-picker" aria-haspopup="dialog" hidden>Saved profiles</button>
+          <button type="button" class="button button-small" id="open-developer-picker" data-icon="book" aria-haspopup="dialog" hidden>Saved profiles</button>
         </div>
       </div>
     </header>
@@ -48,10 +53,15 @@
       </section>
       <section class="hero" aria-labelledby="page-title">
         <div class="hero-text">
-          <h1 id="page-title">Map your<br>next skill.</h1>
-          <p>Pick a developer goal and work through practice quests built around the skills you bring.</p>
+          <h1 id="page-title"><span>Map your</span> <span>next skill.</span></h1>
+          <p>Choose a role, project, or stack. Build a practice route around the skills you already have.</p>
+          <a href="#main" class="button button-main hero-browse" id="browse-learning-maps" data-browse-maps data-offline-label="Go to starting point" data-icon="map">Browse learning maps</a>
         </div>
-        <canvas id="world" class="world" width="200" height="116" aria-hidden="true"></canvas>
+        <div class="hero-visual">
+          <img id="world" class="world" src="/images/night-yard.webp" alt="" width="960" height="640" fetchpriority="high">
+          <div id="hero-effects" class="hero-effects" aria-hidden="true"><span></span><span></span><span></span></div>
+          <button type="button" class="button button-small hero-motion" id="hero-motion-toggle" aria-controls="hero-effects" hidden>Pause scenery</button>
+        </div>
       </section>
 
       <div id="notice" class="notice" hidden>
@@ -62,29 +72,35 @@
       <p id="rank-promotion-status" class="sr-only rank-toast" role="status"></p>
       <noscript><p>Turn on JavaScript to build and save a route.</p></noscript>
       <section id="map-directory" class="map-directory" aria-labelledby="map-directory-title" hidden>
+        <div class="directory-top">
         <header class="directory-head">
           <h2 id="map-directory-title" tabindex="-1">Learning maps</h2>
-          <p>Browse a destination and see the working skills it asks for.</p>
+          <p>Find a destination to see the skills you’ll work toward.</p>
         </header>
+        <div class="map-filters">
+          <div class="field">
+            <label for="map-search">Find a map</label>
+            <div class="icon-field" data-icon="search">
+              <input type="search" id="map-search" placeholder="Map or skill" autocomplete="off">
+            </div>
+          </div>
+          <div class="field">
+            <label for="map-category">Category</label>
+            <div class="icon-field icon-field-end" data-icon="chevron-down">
+              <select id="map-category">
+                <option value="">All</option>
+                <option value="Role">Roles</option>
+                <option value="Project">Projects</option>
+                <option value="Stack">Stacks</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        </div>
         <section id="owned-maps" class="owned-maps" aria-labelledby="owned-maps-title" hidden>
           <h3 id="owned-maps-title">Your saved maps</h3>
           <div id="owned-maps-content"></div>
         </section>
-        <div class="map-filters">
-          <div class="field">
-            <label for="map-search">Find a map</label>
-            <input type="search" id="map-search" placeholder="Map or skill" autocomplete="off">
-          </div>
-          <div class="field">
-            <label for="map-category">Category</label>
-            <select id="map-category">
-              <option value="">All</option>
-              <option value="Role">Roles</option>
-              <option value="Project">Projects</option>
-              <option value="Stack">Stacks</option>
-            </select>
-          </div>
-        </div>
         <p id="map-results-status" class="map-results-status" role="status"></p>
         <button type="button" class="button button-quiet" id="clear-map-filters" hidden>Clear map filters</button>
         <button type="button" class="button button-quiet" id="retry-map-counts" hidden>Retry learner counts</button>
@@ -163,6 +179,15 @@
         </aside>
       </div>
     </main>
+    <footer class="site-footer shell">
+      <a class="wordmark" href="#top" aria-label="Switchyard home" data-switchyard-home><span class="brand-mark" aria-hidden="true"><i></i></span>Switchyard</a>
+      <nav aria-label="Footer">
+        <a href="#main" data-browse-maps data-offline-label="Starting point">Learning maps</a>
+        <a href="https://github.com/endritv/beyond-skills-app">Project on GitHub</a>
+        <a href="#top">Back to top</a>
+        <button type="button" class="button button-quiet" id="footer-motion-toggle" aria-controls="pixel-backdrop" hidden>Pause background motion</button>
+      </nav>
+    </footer>
     <dialog id="developer-picker" class="developer-picker" aria-labelledby="developer-picker-title">
       <div class="picker-head">
         <h2 id="developer-picker-title">Saved profiles</h2>
@@ -181,28 +206,37 @@
       <div id="map-preview-content"></div>
       <button type="button" class="button button-main" id="save-map-choice">Save this map</button>
     </dialog>
-    <dialog id="account-dialog" class="developer-picker" aria-labelledby="account-title">
+    <dialog id="account-dialog" class="developer-picker auth-dialog" aria-labelledby="account-title" aria-describedby="account-goal-note">
       <div class="picker-head">
-        <h2 id="account-title">Sign in</h2>
-        <button type="button" class="button button-small" id="close-account">Close</button>
+        <h2 id="account-title" data-icon="user">Sign in</h2>
+        <button type="button" class="button button-small" id="close-account" data-icon="close">Close</button>
       </div>
       <p id="account-goal-note" class="picker-note" hidden></p>
-      <form id="account-form">
+      <form id="account-form" method="post" novalidate>
         <div class="field" id="account-name-field" hidden>
           <label for="account-name">Display name</label>
-          <input id="account-name" autocomplete="name" maxlength="60">
+          <input id="account-name" name="name" autocomplete="name" aria-describedby="account-name-error" disabled>
+          <p id="account-name-error" class="auth-field-error" aria-live="polite"></p>
         </div>
         <div class="field">
           <label for="account-email">Email</label>
-          <input type="email" id="account-email" autocomplete="username" required>
+          <input id="account-email" name="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="account-email-error" required>
+          <p id="account-email-error" class="auth-field-error" aria-live="polite"></p>
         </div>
         <div class="field">
           <label for="account-password">Password</label>
-          <input type="password" id="account-password" autocomplete="current-password" required>
+          <input id="account-password" name="password" type="password" autocomplete="current-password" aria-describedby="account-password-error" required>
+          <p id="account-password-hint" class="auth-field-hint" hidden>Use 12 to 128 characters.</p>
+          <p id="account-password-error" class="auth-field-error" aria-live="polite"></p>
+        </div>
+        <div class="field" id="account-confirm-password-field" hidden>
+          <label for="account-confirm-password">Confirm password</label>
+          <input id="account-confirm-password" type="password" autocomplete="new-password" aria-describedby="account-confirm-password-error" disabled>
+          <p id="account-confirm-password-error" class="auth-field-error" aria-live="polite"></p>
         </div>
         <p id="account-error" class="account-error" role="alert" hidden></p>
         <div class="form-actions">
-          <button type="submit" class="button button-main" id="account-submit">Sign in</button>
+          <button type="submit" class="button button-main" id="account-submit" data-icon="login">Sign in</button>
           <button type="button" class="button button-quiet" id="account-mode">Create an account</button>
         </div>
       </form>
