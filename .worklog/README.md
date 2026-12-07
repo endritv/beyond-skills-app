@@ -108,3 +108,12 @@
 - **Choice** Seed role maps and learning content into PostgreSQL. Link to primary material, grade short questions on the server and keep passed checks, self-assessments, completed exercises and self-reported credentials separate.
 - **Why** A learner can show what they practiced and what they answered correctly. Only the issuer can award an external credential. Versioned seeds allow curriculum updates without embedding new roles in handlers.
 - **Commits** `git log --grep='Decision: D9'`
+
+## D10. Compare developers who opted into the same map
+
+- **When** Day 4
+- **Context** Private accounts let developers resume their routes, but comparing a developer with their own routes did little to explain where they stood among peers.
+- **Choice** Participation is voluntary for each map. Compare the best saved score for each participating account. Show a percentage once five other accounts participate. Keep the public map count independent.
+- **Why** Saving several routes cannot multiply a vote. Developers can leave the comparison without losing practice. The display names the cohort and handles tied scores explicitly.
+- **Commits** `git log --grep='Decision: D10'`
+- **Looking back** Five profiles from one account would have produced a misleading comparison. The PostgreSQL and browser tests now include a second profile for one participant, a tied score and a learner who leaves the last route on a map.

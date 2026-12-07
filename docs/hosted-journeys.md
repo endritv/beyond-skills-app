@@ -19,3 +19,25 @@ On a station, open an official learning resource, practice and try a short knowl
 The Postgres edition preserves the profile, progress, journal and coach response shapes in the core spec. All profile routes require the session owner. New public routes are `GET /api/maps` returning `{maps:[{goal_id,developer_count}]}` and `GET /api/auth/me` returning `{user:null}` or `{user:{id,name,email}}`. Registration and login use JSON POSTs under `/api/auth/register` and `/api/auth/login` and return the signed-in user in the same envelope. Logout uses `POST /api/auth/logout`. Browser mutations send `X-Switchyard-Request: 1`. The server checks the configured browser origin and grants access from an opaque HttpOnly session cookie.
 
 An authenticated profile has one current destination. Counts include an account once per destination even if it saves two profiles for that map. Counts update after a successful save or replan. Only aggregate counts are public.
+
+## Bring a credential and compare progress
+
+A learner whose certification is outside the curated tracks can add its name, issuer and HTTPS page to their own portfolio, track preparation and record an award. On a second device the same account sees it again. Another account sees only the shared issuer catalog and its own entries. User-supplied links open only after a deliberate click.
+
+From a saved route, a learner can opt into a score comparison with other participating accounts on that destination. Participation defaults to off. The service compares each account’s highest profile score on that map, once per account, and excludes the learner’s own account. Five other participating accounts unlock the percentage. Ties count as peers. Opting out removes the account from the comparison. The public directory’s participation count continues to measure distinct accounts with a saved map.
+
+## What to add after this release
+
+| Idea | Useful first flow | Evidence that would justify shipping it |
+|---|---|---|
+| Weekly practice budget | Enter minutes available this week, split a long station into sessions and resume after a missed day. | The next session fits the budget and rescheduling preserves completed work. |
+| Evidence attached to a skill | Add a link to a public example with a note about what it demonstrates. | It follows the skill across maps and is visible only to its owner until deliberately shared. |
+| Account recovery | Request a one-time reset link and revoke prior sessions after setting a new password. | Delivery, expiry, links used twice and account enumeration have acceptance tests against a test mail service. |
+
+The current release already supports reading material, graded practice checks, two curated credential tracks, personal credentials and saved milestones. These follow-ups extend those records when learners need scheduling, evidence sharing, more issuers or account recovery.
+
+## Standing and learning endpoints
+
+For a signed-in developer, `GET /api/maps/{goal_id}/standing` reads map comparison settings and `PUT` saves `{participating: true|false}`. The response contains participation, peer count, best personal score and the percentage of peers strictly below it. The percentage is null below the minimum cohort or while opted out. Removing the final saved route from that destination clears consent.
+
+`GET /api/learning/skills/{id}` returns station materials and any question. `POST /api/learning/skills/{id}/attempt` grades a submitted choice and saves the result for that account. The learning catalog lists shared credential tracks and the learner’s private additions. Preparation and a self-reported award have separate controls.

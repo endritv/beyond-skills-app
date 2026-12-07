@@ -78,12 +78,16 @@ fn profile(goal_id: &str) -> Value {
 }
 
 async fn create_profile(app: &Router, cookie: &str) -> (String, Value) {
+    save_profile(app, cookie, profile("frontend-developer")).await
+}
+
+async fn save_profile(app: &Router, cookie: &str, input: Value) -> (String, Value) {
     let (status, _, snapshot) = request(
         app,
         Method::POST,
         "/api/profiles",
         Some(cookie),
-        Some(profile("frontend-developer")),
+        Some(input),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED);
@@ -106,11 +110,10 @@ async fn map_count(app: &Router, goal_id: &str) -> i64 {
     selected["developer_count"].as_i64().unwrap()
 }
 
-#[tokio::test]
-async fn hosted_accounts_own_their_profiles_and_public_counts_follow_distinct_accounts() {
+async fn isolated_database() -> Option<(PgPool, PgPool, String)> {
     let Ok(database_url) = env::var("TEST_DATABASE_URL") else {
         eprintln!("Set TEST_DATABASE_URL to run the hosted PostgreSQL integration test.");
-        return;
+        return None;
     };
     let administrator = PgPool::connect(&database_url).await.unwrap();
     let schema = format!("test_{}", Uuid::new_v4().simple());
@@ -134,14 +137,33 @@ async fn hosted_accounts_own_their_profiles_and_public_counts_follow_distinct_ac
         .connect(&database_url)
         .await
         .unwrap();
-    let app = hosted_app(
+    Some((administrator, pool, schema))
+}
+
+async fn close_database(administrator: PgPool, pool: PgPool, schema: &str) {
+    pool.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
+        .execute(&administrator)
+        .await
+        .unwrap();
+}
+
+async fn router(pool: &PgPool) -> Router {
+    hosted_app(
         pool.clone(),
         Coach::new("127.0.0.1:1", "test".into(), Duration::from_millis(100)),
         ORIGIN.into(),
     )
     .await
-    .unwrap();
+    .unwrap()
+}
 
+#[tokio::test]
+async fn hosted_accounts_own_their_profiles_and_public_counts_follow_distinct_accounts() {
+    let Some((administrator, pool, schema)) = isolated_database().await else {
+        return;
+    };
+    let app = router(&pool).await;
     let document = app
         .clone()
         .oneshot(Request::get("/").body(Body::empty()).unwrap())
@@ -386,9 +408,202 @@ async fn hosted_accounts_own_their_profiles_and_public_counts_follow_distinct_ac
     );
     assert_eq!(map_count(&reopened, "inventory-api").await, 1);
     drop(reopened);
-    pool.close().await;
-    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
-        .execute(&administrator)
+    close_database(administrator, pool, &schema).await;
+}
+
+const STANDING: &str = "/api/maps/frontend-developer/standing";
+
+async fn participate(app: &Router, cookie: &str, participating: bool) -> (StatusCode, Value) {
+    let (status, _, body) = request(
+        app,
+        Method::PUT,
+        STANDING,
+        Some(cookie),
+        Some(json!({"participating": participating})),
+    )
+    .await;
+    (status, body)
+}
+
+fn scored_profile(levels: &[u8]) -> Value {
+    let mut input = profile("frontend-developer");
+    input["skills"] = json!(
+        [75, 92, 14]
+            .into_iter()
+            .zip(levels)
+            .map(|(id, level)| json!({"id": id, "level": level}))
+            .collect::<Vec<_>>()
+    );
+    input
+}
+
+#[tokio::test]
+async fn hosted_map_standings_are_opt_in_and_compare_distinct_accounts() {
+    let Some((administrator, pool, schema)) = isolated_database().await else {
+        return;
+    };
+    let app = router(&pool).await;
+    assert_eq!(
+        request(&app, Method::GET, STANDING, None, None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let learner = authenticate(&app, "register", "learner@example.invalid").await;
+    assert_eq!(
+        request(&app, Method::GET, STANDING, Some(&learner), None)
+            .await
+            .2,
+        json!({
+            "participating": false, "peer_count": 0, "ahead_percent": null, "points": null
+        })
+    );
+    assert_eq!(
+        participate(&app, &learner, true).await.0,
+        StatusCode::CONFLICT
+    );
+    let (original_route, original) = save_profile(&app, &learner, scored_profile(&[2])).await;
+    let progress =
+        json!({"version": original["version"], "skill_id": original["next_id"], "done": true});
+    assert_eq!(
+        request(
+            &app,
+            Method::PUT,
+            &format!("{original_route}/progress"),
+            Some(&learner),
+            Some(progress)
+        )
         .await
-        .unwrap();
+        .0,
+        StatusCode::OK
+    );
+    let (other_route, _) = save_profile(&app, &learner, scored_profile(&[1])).await;
+    assert_eq!(
+        request(&app, Method::GET, STANDING, Some(&learner), None)
+            .await
+            .2,
+        json!({
+            "participating": false, "peer_count": 0, "ahead_percent": null, "points": 6
+        })
+    );
+    assert_eq!(participate(&app, &learner, true).await.0, StatusCode::OK);
+
+    let mut peers = Vec::new();
+    for (index, levels) in [
+        &[][..],
+        &[3, 2],
+        &[3, 3],
+        &[3, 3, 1],
+        &[3, 3, 2],
+        &[3, 3, 3],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let peer = authenticate(&app, "register", &format!("peer-{index}@example.invalid")).await;
+        save_profile(&app, &peer, scored_profile(levels)).await;
+        if index == 4 {
+            save_profile(&app, &peer, scored_profile(&[])).await;
+        }
+        assert_eq!(participate(&app, &peer, true).await.0, StatusCode::OK);
+        peers.push(peer);
+    }
+    let nonparticipant = authenticate(&app, "register", "nonparticipant@example.invalid").await;
+    create_profile(&app, &nonparticipant).await;
+    assert_eq!(map_count(&app, "frontend-developer").await, 8);
+
+    let rank = request(&app, Method::GET, STANDING, Some(&learner), None)
+        .await
+        .2;
+    assert_eq!(
+        rank,
+        json!({"participating": true, "peer_count": 6, "ahead_percent": 33, "points": 6})
+    );
+    let other_device = authenticate(&app, "login", "learner@example.invalid").await;
+    assert_eq!(
+        request(&app, Method::GET, STANDING, Some(&other_device), None)
+            .await
+            .2,
+        rank
+    );
+
+    assert_eq!(participate(&app, &peers[0], false).await.0, StatusCode::OK);
+    let rank = request(&app, Method::GET, STANDING, Some(&learner), None)
+        .await
+        .2;
+    assert_eq!(rank["ahead_percent"], 20);
+    assert_eq!(rank["peer_count"], 5);
+    assert_eq!(participate(&app, &peers[1], false).await.0, StatusCode::OK);
+    let rank = request(&app, Method::GET, STANDING, Some(&learner), None)
+        .await
+        .2;
+    assert_eq!(rank["ahead_percent"], Value::Null);
+    assert_eq!(rank["peer_count"], 4);
+    assert_eq!(map_count(&app, "frontend-developer").await, 8);
+
+    let original = request(&app, Method::GET, &original_route, Some(&learner), None)
+        .await
+        .2;
+    let replan = json!({"version": original["version"], "profile": profile("inventory-api")});
+    assert_eq!(
+        request(
+            &app,
+            Method::PUT,
+            &original_route,
+            Some(&learner),
+            Some(replan)
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    let rank = request(&app, Method::GET, STANDING, Some(&learner), None)
+        .await
+        .2;
+    assert_eq!(rank["participating"], true);
+    assert_eq!(rank["points"], 1);
+
+    for concurrent in [false, true] {
+        let other = request(&app, Method::GET, &other_route, Some(&learner), None)
+            .await
+            .2;
+        let replan = json!({"version": other["version"], "profile": profile("inventory-api")});
+        let move_route = request(
+            &app,
+            Method::PUT,
+            &other_route,
+            Some(&other_device),
+            Some(replan),
+        );
+        let moved = if concurrent {
+            let (joined, moved) = tokio::join!(participate(&app, &learner, true), move_route);
+            assert!(matches!(joined.0, StatusCode::OK | StatusCode::CONFLICT));
+            moved
+        } else {
+            move_route.await
+        };
+        assert_eq!(moved.0, StatusCode::OK);
+        let return_to_map = json!({"version": moved.2["version"], "profile": scored_profile(&[1])});
+        assert_eq!(
+            request(
+                &app,
+                Method::PUT,
+                &other_route,
+                Some(&learner),
+                Some(return_to_map)
+            )
+            .await
+            .0,
+            StatusCode::OK
+        );
+        assert_eq!(
+            request(&app, Method::GET, STANDING, Some(&learner), None)
+                .await
+                .2,
+            json!({
+                "participating": false, "peer_count": 0, "ahead_percent": null, "points": 1
+            })
+        );
+    }
+
+    drop(app);
+    close_database(administrator, pool, &schema).await;
 }

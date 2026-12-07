@@ -1,4 +1,5 @@
 mod coach_limit;
+mod standings;
 
 use std::{
     collections::{BTreeSet, HashMap},
@@ -70,6 +71,7 @@ pub async fn hosted_app(
         .route("/profiles/{id}/journal", get(get_journal))
         .route("/profiles/{id}/progress", put(update_progress))
         .route("/profiles/{id}/coach", post(get_advice))
+        .merge(standings::routes())
         .with_state(HostedState {
             pool: pool.clone(),
             catalog,
@@ -182,6 +184,7 @@ async fn create_profile(
         completed: BTreeSet::new(),
     };
     let mut transaction = state.pool.begin().await?;
+    standings::lock_account(&mut transaction, owner.id).await?;
     sqlx::query("INSERT INTO profiles (id, owner_id, version, profile, completed) VALUES ($1, $2, $3, $4, $5)")
         .bind(id).bind(owner.id).bind(record.version).bind(PgJson(&record.profile)).bind(PgJson(&record.completed))
         .execute(&mut *transaction).await?;
@@ -353,6 +356,7 @@ async fn update_record(
     change: impl FnOnce(&mut Record) -> Result<Snapshot, ApiError>,
 ) -> Result<Snapshot, ApiError> {
     let mut transaction = pool.begin().await?;
+    standings::lock_account(&mut transaction, owner_id).await?;
     let mut record = read_profile(&mut transaction, id, owner_id, true).await?;
     if record.version != version {
         return Err(ApiError::conflict(
@@ -368,6 +372,9 @@ async fn update_record(
     sqlx::query("UPDATE profiles SET version = $3, profile = $4, completed = $5 WHERE id = $1 AND owner_id = $2")
         .bind(id).bind(owner_id).bind(record.version).bind(PgJson(&record.profile)).bind(PgJson(&record.completed))
         .execute(&mut *transaction).await?;
+    if previous.profile.goal_id != record.profile.goal_id {
+        standings::clear_if_no_route(&mut transaction, owner_id, &previous.profile.goal_id).await?;
+    }
     write_events(
         &mut transaction,
         id,

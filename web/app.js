@@ -26,6 +26,7 @@ let journal;
 let journalRequest = 0;
 let journalLoad = "idle";
 let rankHistory;
+let mapStanding;
 let promotionRevision;
 let promotionToast;
 let nameTouched = false;
@@ -470,6 +471,7 @@ function resetDeveloperView() {
   journalRequest++;
   journal = undefined;
   journalLoad = "idle";
+  mapStanding = undefined;
   resetRank();
   ui.journal.open = false;
   ui["route-changes"].replaceChildren();
@@ -917,11 +919,13 @@ function renderRank() {
   if (journalLoad === "error" || journalLoad === "ready" && !journal.rank) {
     deck.replaceChildren(el("p", { class: "rank-message" }, "Could not load your developer rank."),
       action("Retry rank", retryRank, "quiet", { id: "retry-rank" }));
+    if (hosted) deck.append(standingPanel());
     return;
   }
   if (journalLoad === "stale") {
     deck.replaceChildren(el("p", { class: "rank-message" }, "This rank belongs to a newer profile revision."));
     if (!conflict) deck.append(action("Load latest rank", loadLatest, "quiet"));
+    if (hosted) deck.append(standingPanel());
     return;
   }
   if (isLoading) {
@@ -951,18 +955,117 @@ function renderRank() {
   );
   const peerCount = rank.peer_count;
   const missingPeers = Math.max(0, 5 - peerCount);
-  const comparison = el("div", { id: "rank-comparison", class: "rank-comparison" },
-    el("p", { class: "rank-label" }, hosted ? "Your saved routes" : "Local comparison"),
+  const focusedStanding = hosted && document.activeElement?.closest("#rank-comparison");
+  const comparison = hosted ? standingPanel() : el("div", { id: "rank-comparison", class: "rank-comparison" },
+    el("p", { class: "rank-label" }, "Local comparison"),
     rank.ahead_percent === null
       ? el("strong", {}, missingPeers + (missingPeers === 1 ? " more profile needed for a comparison." : " more profiles needed for a comparison."))
-      : el("strong", {}, rank.ahead_percent + (hosted ? "% of your other saved routes have a lower rank score." : "% of other saved profiles have a lower rank score.")),
-    el("p", {}, peerCount + (hosted
-      ? (peerCount === 1 ? " other saved route in your account." : " other saved routes in your account.")
-      : (peerCount === 1 ? " other saved profile on this computer." : " other saved profiles on this computer."))),
+      : el("strong", {}, rank.ahead_percent + "% of other saved profiles have a lower rank score."),
+    el("p", {}, peerCount + (peerCount === 1 ? " other saved profile on this computer." : " other saved profiles on this computer.")),
     rank.ahead_percent === null ? "" : el("p", {}, "Ties count toward the group size."),
   );
   deck.dataset.tier = rank.tier.toLowerCase();
   deck.replaceChildren(identity, stats, comparison);
+  if (focusedStanding) comparison.querySelector("button")?.focus({ preventScroll: true });
+}
+
+function activeStanding() {
+  const goalId = snapshot?.profile.goal_id;
+  if (!hosted || !user || !goalId) return;
+  if (mapStanding?.goalId !== goalId || mapStanding?.accountId !== user.id) {
+    mapStanding = { goalId, accountId: user.id, requestId: 0 };
+  }
+  return mapStanding;
+}
+
+function standingPanel() {
+  const panel = el("div", { id: "rank-comparison", class: "rank-comparison hosted-comparison" });
+  renderStanding(panel);
+  return panel;
+}
+
+function renderStanding(panel = document.getElementById("rank-comparison")) {
+  if (!panel || !hosted) return;
+  const state = activeStanding();
+  const focused = panel.contains(document.activeElement);
+  panel.replaceChildren(el("p", { class: "rank-label" }, "Map comparison"));
+  const data = state?.data;
+  if (state?.error) {
+    panel.append(el("p", { class: "standing-error", role: "status" }, state.error),
+      action("Retry comparison", refreshStanding, "quiet"));
+  }
+  if (!data) {
+    if (!state?.error) panel.append(el("p", {}, "Checking participation for this map…"));
+  } else if (!data.participating) {
+    panel.append(
+      el("p", {}, "Off. Opt in to compare your highest rank score on this map with other participants."),
+      action("Join map comparison", () => changeStanding(true), "quiet"),
+    );
+  } else {
+    const missing = Math.max(0, 5 - data.peer_count);
+    panel.append(
+      el("strong", { id: "standing-result" }, data.ahead_percent === null
+        ? missing + (missing === 1 ? " more account needed for a percentage." : " more accounts needed for a percentage.")
+        : data.ahead_percent + "% of other participating accounts have a lower score."),
+      el("p", { id: "standing-peers" }, data.peer_count + (data.peer_count === 1 ? " other participating account." : " other participating accounts.")),
+      el("p", { id: "standing-points" }, "Your best on this map: " + data.points + (data.points === 1 ? " point." : " points.")),
+      data.ahead_percent === null ? "" : el("p", {}, "Tied accounts count in the group."),
+      action("Leave map comparison", () => changeStanding(false), "quiet"),
+    );
+  }
+  const button = panel.querySelector("button");
+  if (button && state?.writing) button.setAttribute("aria-disabled", "true");
+  if (focused) button?.focus({ preventScroll: true });
+}
+
+async function refreshStanding() {
+  const state = activeStanding();
+  if (!state) return;
+  if (state.writing) {
+    state.refresh = true;
+    return;
+  }
+  if (!state.data && !state.error) renderStanding();
+  const id = ++state.requestId;
+  const path = "/maps/" + encodeURIComponent(state.goalId) + "/standing";
+  try {
+    const result = await request(path);
+    if (state !== activeStanding() || id !== state.requestId) return;
+    state.data = result;
+    state.error = undefined;
+  } catch (error) {
+    if (state !== activeStanding() || id !== state.requestId || error.sessionExpired) return;
+    state.error = "Could not load the map comparison.";
+  }
+  renderStanding();
+}
+
+async function changeStanding(participating) {
+  const state = activeStanding();
+  if (!state || state.writing) return;
+  state.writing = true;
+  state.requestId++;
+  state.error = undefined;
+  renderStanding();
+  const path = "/maps/" + encodeURIComponent(state.goalId) + "/standing";
+  try {
+    const result = await request(path, "PUT", { participating });
+    if (state !== activeStanding()) return;
+    state.data = result;
+    announce(participating ? "Joined the map comparison." : "Left the map comparison.");
+  } catch (error) {
+    if (state !== activeStanding() || error.sessionExpired) return;
+    state.error = "Could not confirm this change. Check your participation and try again.";
+  } finally {
+    if (state === activeStanding()) {
+      state.writing = false;
+      renderStanding();
+      if (state.refresh) {
+        state.refresh = false;
+        refreshStanding();
+      }
+    }
+  }
 }
 
 async function retryRank() {
@@ -1073,6 +1176,7 @@ async function refreshJournal() {
   journalLoad = "loading";
   renderJournal();
   renderRank();
+  refreshStanding();
   let promotion;
   try {
     const result = await request(profilePath(id) + "/journal");
