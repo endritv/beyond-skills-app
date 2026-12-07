@@ -21,3 +21,5 @@ The following excerpts add the engineering context behind the event logs. They c
 | Service | “Added sixth router test that injects an SQLite activity INSERT failure via a trigger and confirms the original profile version, completion state and journal are unchanged.” |
 
 The same four workers returned for the named profiles and larger catalog. The coach worker took the browser QA assignment. The decision log links the work to its commits. The original private sessions stay on the developer's computer.
+
+For developer tiers, the planner worker wrote the scoring rules, the service worker calculated peer scores within the journal read transaction, and the interface worker built the promotion stamp. The browser worker checked the comparison before and after a tie, after undo, and with reduced motion enabled.

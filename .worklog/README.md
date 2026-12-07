@@ -89,3 +89,4 @@
 - **Why** Changing destinations preserves the rank. The local roster gives us a real comparison group whose size we can show.
 - **Agent's role** The manager specified the flows, score and ties before assigning implementation and tests.
 - **Commits** Find the related changes with `git log --grep='Decision: D7'`.
+- **Looking back** The badge can sit above the visible area when a learner finishes an exercise. A short promotion notice now reaches them there. The phone tests also exercise the final promotion from Legendary to Mythic by editing a saved skill.

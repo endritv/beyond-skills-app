@@ -4,9 +4,9 @@ Switchyard turns a developer's skills and goal into a playable learning map. Pic
 
 Built with Rust 2024, Axum, Tokio and SQLite. The executable serves its own HTML, CSS and JavaScript. Node is only needed for browser tests.
 
-[Watch the 66-second screen recording](https://raw.githubusercontent.com/endritv/beyond-skills-app/main/docs/demo.mp4)
+[Watch the 74-second screen recording](https://raw.githubusercontent.com/endritv/beyond-skills-app/main/docs/demo.mp4)
 
-![Avery's saved Inventory API route with a completed checkpoint and 25 XP](docs/preview.png)
+![Avery's Uncommon badge, local rank comparison and Inventory API route with 25 XP](docs/preview.png)
 
 ## Run locally
 
@@ -24,6 +24,8 @@ Open [Switchyard on localhost](http://127.0.0.1:3000). Enter a developer name to
 - **Completed skills** are exercises you marked done. The journal includes completions from previous destinations. Undoing an exercise removes it from the current completion record.
 - **Route progress** counts completed stations on the selected route. Each completed station earns one XP per estimated practice minute. Undo reverses the award. XP measures the practice on this route. It does not measure elapsed time.
 - **Recent activity** shows the latest 30 recorded changes, including completions, reopened exercises, skill-level edits and goal changes. Older profiles retain their saved completions. Dates start with changes made after the journal became available.
+- **Developer tier** follows you across destinations. A completed skill earns four rank points. Each skill in your profile earns one, two or three more according to its recorded level. Six points unlock Uncommon, 15 Rare, 30 Epic, 50 Legendary and 75 Mythic. Undo and skill edits update your score.
+- **Local standing** shows the share of other saved profiles whose rank score is below yours, once five others exist. For example, if three of five score lower, one ties and one scores higher, your badge reads 60%. The comparison uses practice and self-assessments on this installation.
 
 ## Choose a destination
 

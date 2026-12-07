@@ -23,6 +23,8 @@ The identity flow follows [OpenID Connect Core](https://openid.net/specs/openid-
 
 ## Existing progress and rollout
 
+The demo compares rank scores across the local roster. For the first hosted release, limit that query to profiles owned by the signed-in account and label the group “your other profiles.” A cross-account leaderboard would need its own participation and privacy design.
+
 Start the hosted pilot with an empty database. Each existing local profile stays on its original machine with its full history. Its display name, browser selection and profile ID establish no ownership. If a learner later needs an import, an operator must verify the owner separately, take a backup and transfer the profile and journal together in one transaction. Check the resulting skill levels, completions, journal order and revision before handing it over.
 
 Keep the hosted instance private until router tests against real SQLite cover every personal endpoint with two accounts. Run browser tests with a local test identity provider in CI, then exercise one real sign-in and a provider outage in staging. During an outage the catalog stays available and sign-in offers a retry. If a release fails, take the hosted instance offline and restore the verified hosted backup before reopening it.
