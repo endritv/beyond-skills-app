@@ -1,18 +1,41 @@
 # The account edition
 
-## Browse, save, return
+## Browse and save a map
 
-A visitor opens a public map directory on a phone or desktop. Each map names the destination, shows the target skills and counts distinct accounts with a saved route on that map. An empty map shows zero. A visitor can explore it before choosing to save.
+1. Explore a map in the public directory, then choose **Save this map**. The preview lists its target skills and the number of accounts with a route saved for that destination.
+2. Sign in or create an account with a display name, email and password. Switchyard keeps the map you chose while you sign in.
+3. If your account has no character, the picker names the map you are saving. Preview a character and confirm it. The starting-point editor then opens on the map you picked. Record your experience and known skills, then choose **Build route**.
 
-Saving opens registration or login and keeps the chosen map. Registration asks for a display name, email and password. After sign-in the developer records their starting skills and saves the route. A returning developer can reopen their saved maps on another device. Signing out clears private data from the screen. Each account owns its profiles, journal, practice and coaching requests.
+A returning account without a saved character sees the same picker. With no pending map, Switchyard reopens the remembered route when available or shows the directory with the account’s saved routes. Open **Saved routes** to resume a route from this browser or another device. A route without its own name uses the account’s display name. Numbered labels distinguish duplicate names.
 
-On a station, open an official learning resource, practice and try a short knowledge check where available. The skill record distinguishes a self-rating, completed practice and a passed check. A credential track links to its issuer, shows preparation milestones and lets the learner record an award themselves. The issuer decides whether to grant a certificate. Reduced motion, keyboard navigation and a 320px viewport are acceptance cases.
+## Choose or change your character
+
+The Cartographer, Mechanist, Signal Keeper and Archivist each have a male and a female portrait. Select a portrait to preview it at your current account rank and see the score needed for the next tier. Choose **Confirm character** to save it. If the choices fail to load, choose **Retry characters**. If the save fails, your choice stays selected so you can confirm again.
+
+To try a different portrait later, choose **Change character**. Use **Close** or Escape to leave the saved portrait in place. Confirming updates the portrait in other open tabs of this account. A route edit in another tab stays open with its unsaved changes. During the required first choice, **Switch developer** and **Sign out** are available. If another tab makes the first choice, an untouched picker continues automatically. If you were previewing someone else, **Use saved character** continues to your map with the other tab’s choice. **Confirm character** saves your own choice.
+
+Use Tab to move between controls and the arrow keys to move among portraits. Each choice has a text label, and the rank appears in text beside its artwork. The picker fits a 320px viewport and keeps the same controls available with touch and reduced motion.
+
+## Account rank and route progress
+
+The character’s rank comes from the highest score among your saved routes. Completing a skill adds four practice points to that route’s rank, and each recorded proficiency level adds one point per level. Route XP stays visible on the map and measures completed practice time at one XP per estimated minute. Opening a route with a lower score shows that route’s own progress and rank alongside the account rank in the header.
+
+| Rank | Points | Character artwork |
+|---|---:|---|
+| Common | 0 | Rail yard, square frame and bar |
+| Uncommon | 6 | Woodland, notched frame and chevron |
+| Rare | 15 | Mountain pass, chamfered frame and diamond |
+| Epic | 30 | Crystal valley, stepped frame and trident |
+| Legendary | 50 | Golden station, ridged frame and crown |
+| Mythic | 75 | Aurora, beacon frame and sunburst |
+
+The veteran uniform starts at Epic. The face and hair stay consistent across ranks. At Mythic the picker displays **Highest rank**. Undoing practice or lowering a skill level can lower the account rank when the highest route score drops below its threshold. The portrait reflects the resulting rank, including the starting uniform below Epic.
 
 ### Switch developer accounts
 
-Choose **Switch developer** while signed in, then enter the other developer’s email and password. A cancelled or unsuccessful sign-in keeps the current session and route. A successful sign-in replaces this browser’s session in PostgreSQL, clears the previous workspace and opens the new developer’s saved maps. The header shows the registered display name, including when the account has no maps. Other tabs in this browser follow the change. Other devices keep their own sessions.
+Choose **Switch developer** and enter the other developer’s email and password. Closing the sign-in form or submitting incorrect credentials leaves the current account in place. A successful switch clears the previous workspace and loads the other developer’s display name, character and saved routes. Other tabs in this browser follow the change. Other devices keep their own sessions.
 
-**Saved routes** opens routes belonging to the current account. The offline edition calls its picker **Saved profiles**. A saved route without a name uses the account owner’s display name. An unnamed offline profile appears as **Unnamed profile**. Numbered labels distinguish duplicate entries.
+**Sign out** returns to the public directory and clears the account’s portrait and private data from the screen. For local profiles and route progress without an account, see the [offline workflow](user-flows.md).
 
 ## Delivery through 9 December, 09:00 CET
 
@@ -27,6 +50,8 @@ The Postgres edition preserves the profile, progress, journal and coach response
 An authenticated profile has one current destination. Counts include an account once per destination even if it saves two profiles for that map. Counts update after a successful save or replan. Only aggregate counts are public.
 
 ## Bring a credential and compare progress
+
+Open a station for an official resource and, where available, a knowledge check. The station shows your self-rating, completed practice and check result separately. Each account owns its routes, journal, practice and coaching requests.
 
 A learner whose certification is outside the curated tracks can add its name, issuer and HTTPS page to their own portfolio, track preparation and record an award. On a second device the same account sees it again. Another account sees only the shared issuer catalog and its own entries. User-supplied links open only after a deliberate click.
 
@@ -48,8 +73,10 @@ For a signed-in developer, `GET /api/maps/{goal_id}/standing` reads map comparis
 
 `GET /api/learning/skills/{id}` returns station materials and any question. `POST /api/learning/skills/{id}/attempt` grades a submitted choice and saves the result for that account. The learning catalog lists shared credential tracks and the learner’s private additions. Preparation and a self-reported award have separate controls.
 
-## Choose a character
+## Acceptance coverage
 
-After registration, pick a Cartographer, Mechanist, Signal Keeper or Archivist. Each has two portraits, one man and one woman. Confirm the portrait to continue to the map you were saving. Returning accounts without a character get the same choice. A developer can change their portrait later and keep all their progress.
-
-The character belongs to the account. Its uniform carries the rank of the developer’s highest-scoring saved route. A new account starts at Common. The portrait’s setting and frame change at every rank. At Epic the character earns a veteran uniform and keeps the same face and hair. Legendary adds a crown insignia and Mythic adds a sunburst. Opening a different route keeps the character’s account rank visible alongside the route’s own skills and progress. Switching accounts also switches characters.
+| Journey | Checks |
+|---|---|
+| First choice and reopening | Phone tests cover all eight portraits, first-choice preview, retry after a failed load or save, and a pending map through registration and reload. They also cover onboarding for a returning account with a saved route. The same journeys exercise keyboard and touch controls, reduced motion and a 320px viewport. [Hosted browser tests](../tests/hosted-browser.test.mjs) |
+| Character changes and rank | The hosted suite checks cancelling an edit, updating a second tab, the six rank renderings, and a station completion followed by undo across the Epic threshold. The router test covers selection persistence, account ownership and score boundaries. [Hosted browser tests](../tests/hosted-browser.test.mjs) · [Hosted router tests](../tests/hosted.rs) |
+| Private data and practice | Hosted tests cover browser account switching, cross-device return, sign-out, learning evidence and credential ownership. [Hosted browser tests](../tests/hosted-browser.test.mjs) · [Learning router tests](../tests/learning.rs) |

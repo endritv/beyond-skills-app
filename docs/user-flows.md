@@ -1,12 +1,12 @@
-# Developer profiles and progress
+# Offline developer profiles and route progress
 
-For the PostgreSQL account edition, start with [browse, register, save and return](hosted-journeys.md). The local roster steps below describe how to reopen existing offline profiles. Both editions share the same skill planner and route controls.
+The offline edition opens local routes and profiles directly. For registration, character selection and account rank, see the [PostgreSQL account workflow](hosted-journeys.md). Both editions share the skill planner and route controls.
 
 ## Earn a developer tier
 
 1. Open a saved profile. Its rank badge shows the current tier, rank points from completed practice and recorded skill levels, and the points needed for the next tier.
 2. Finish a station or edit a skill level. When the saved change raises the tier, the badge briefly stamps the new rank into place. Reduced motion shows the change immediately. Reloading or switching profiles opens the badge quietly.
-3. Change destinations. The rank follows the developer across routes. Reopening a station or lowering a skill level recalculates it from the saved record.
+3. Change destinations within the same profile. Its rank counts completed skills across destinations. Reopening a station or lowering a skill level recalculates the rank and can lower the tier.
 4. Inspect the comparison beside the badge. With five or more other saved profiles, see the percentage whose rank score is strictly lower and the size of the local comparison group. With fewer, see how many more profiles the comparison needs.
 
 ## Start a route
@@ -19,7 +19,7 @@ For the PostgreSQL account edition, start with [browse, register, save and retur
 ## Return to a developer
 
 1. Reopen Switchyard. The browser remembers the last developer.
-2. Open the profile picker to find a different developer saved on this computer. Each entry shows its name and goal.
+2. Open **Saved profiles** to find a different developer saved on this computer. Each entry shows its name and goal.
 3. Selecting an entry loads that developer’s skills, route and journal. Starting a new profile leaves the previous developer’s data intact.
 4. An older offline profile without a recorded name appears as **Unnamed profile**. Open it and enter a name in the editor to make it easier to find next time.
 
@@ -38,10 +38,7 @@ For the PostgreSQL account edition, start with [browse, register, save and retur
 
 ## Acceptance checks
 
-- Give two developers different profiles. Switch between them and reload. Their levels, completions and journal entries stay independent.
-- Exercise at least twelve destinations, including role, project and stack choices. Every destination points to real catalog skills and produces an ordered path.
-- Open a database from the first release. Its original profiles and completion flags survive. Historical completions have no invented dates.
-- Complete, repeat, undo, edit a skill, and change goals. Only successful state changes enter the journal, in commit order. A failed or conflicting write leaves it untouched.
-- Use the picker, stack preview, and progress controls with keyboard and touch. Honor reduced motion. Check the published commit in CI.
-
-Shared local profiles and a progress journal solve the immediate return-visit problem. A later release could let a developer attach a work sample to a completed exercise or plan the next week around a time budget. Those would add evidence and scheduling to the same saved profile.
+- Switch between two local profiles and reload. Each keeps its skill levels, completions and journal. Use the picker, stack preview and progress controls with keyboard and touch, including with reduced motion. [Offline browser tests](../tests/browser.test.mjs) · [Returning developer tests](../tests/returning-developer.test.mjs)
+- Complete, reopen or repeat a station, edit a skill and change goals. Only committed changes enter the journal. Original database profiles and completion flags survive migration, with old completions undated. [Offline router tests](../tests/router.rs)
+- Verify tier thresholds, demotion and the local comparison for five or more other profiles. [Rank browser tests](../tests/rank.test.mjs) · [Offline router tests](../tests/router.rs)
+- Each curated role, project and stack produces an ordered path through valid catalog skills. [Planner tests](../src/planner.rs)
