@@ -79,7 +79,7 @@ async fn legacy_profiles_keep_their_completion_baseline_and_can_be_renamed() {
     assert_eq!(
         roster,
         json!({"profiles": [
-            {"id": id, "name": "Developer a1234567", "goal_id": "frontend-developer"}
+            {"id": id, "name": "Unnamed profile", "goal_id": "frontend-developer"}
         ]})
     );
     let (status, snapshot) = request(&router, "GET", &path, None).await;

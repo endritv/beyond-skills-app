@@ -6,8 +6,10 @@ use std::{
     str::FromStr,
 };
 
+use axum::{Json, routing::get};
+use serde_json::json;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use switchyard::{app, coach::Coach, hosted_app};
+use switchyard::{app, browser_origin, coach::Coach, hosted_app};
 use tokio::net::TcpListener;
 
 #[tokio::main]
@@ -30,7 +32,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (router, bind) = match mode.as_str() {
         "local" => {
             let path = local_path.unwrap_or_else(|| OsString::from("switchyard.sqlite3"));
-            (app(path, coach)?, IpAddr::V4(Ipv4Addr::LOCALHOST))
+            let url = match env::var("SWITCHYARD_ACCOUNT_ORIGIN") {
+                Ok(value) => Some(browser_origin(&value)?.to_string()),
+                Err(env::VarError::NotPresent) => None,
+                Err(env::VarError::NotUnicode(_)) => {
+                    return Err("Invalid SWITCHYARD_ACCOUNT_ORIGIN.".into());
+                }
+            };
+            let router = app(path, coach)?.route(
+                "/api/account-site",
+                get(move || {
+                    let response = Json(json!({ "url": url }));
+                    async move { response }
+                }),
+            );
+            (router, IpAddr::V4(Ipv4Addr::LOCALHOST))
         }
         "hosted" => {
             let database_url = env::var("DATABASE_URL").map_err(|error| match error {

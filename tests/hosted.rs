@@ -21,6 +21,17 @@ async fn request(
     cookie: Option<&str>,
     body: Option<Value>,
 ) -> (StatusCode, HeaderMap, Value) {
+    request_as(app, method, uri, cookie, None, body).await
+}
+
+async fn request_as(
+    app: &Router,
+    method: Method,
+    uri: &str,
+    cookie: Option<&str>,
+    expected_account: Option<&str>,
+    body: Option<Value>,
+) -> (StatusCode, HeaderMap, Value) {
     let mut request = Request::builder()
         .method(method)
         .uri(uri)
@@ -29,6 +40,9 @@ async fn request(
         .header(header::CONTENT_TYPE, "application/json");
     if let Some(cookie) = cookie {
         request = request.header(header::COOKIE, cookie);
+    }
+    if let Some(account) = expected_account {
+        request = request.header("X-Switchyard-Account", account);
     }
     let response = app
         .clone()
@@ -47,6 +61,258 @@ async fn request(
         serde_json::from_slice(&bytes).unwrap()
     };
     (parts.status, parts.headers, payload)
+}
+
+#[tokio::test]
+async fn switching_accounts_rotates_only_the_current_session_and_rejects_stale_writes() {
+    let Some((administrator, pool, schema)) = isolated_database().await else {
+        return;
+    };
+    let app = router(&pool).await;
+    let mut accounts = Vec::new();
+    for (email, name) in [
+        ("ari@example.invalid", "Ari"),
+        ("beck@example.invalid", "Beck"),
+    ] {
+        let (status, headers, response) = request(
+            &app,
+            Method::POST,
+            "/api/auth/register",
+            None,
+            Some(json!({"name": name, "email": email, "password": PASSWORD})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(response["user"]["name"], name);
+        accounts.push((
+            session_cookie(&headers),
+            response["user"]["id"].as_str().unwrap().to_owned(),
+        ));
+    }
+    let (ari_cookie, ari_id) = &accounts[0];
+    let (beck_device, beck_id) = &accounts[1];
+    let ari_device = authenticate(&app, "login", "ari@example.invalid").await;
+    let (ari_route, ari_profile) = create_profile(&app, ari_cookie).await;
+    assert_eq!(ari_profile["profile"]["name"], "Ari");
+    let (beck_route, beck_profile) = create_profile(&app, beck_device).await;
+    assert_eq!(beck_profile["profile"]["name"], "Beck");
+    sqlx::query("UPDATE profiles SET profile = profile - 'name' WHERE id = $1")
+        .bind(Uuid::parse_str(beck_profile["id"].as_str().unwrap()).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (status, headers, _) = request(
+        &app,
+        Method::POST,
+        "/api/auth/login",
+        Some(ari_cookie),
+        Some(json!({"email": "beck@example.invalid", "password": "Incorrect test password"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(!headers.contains_key(header::SET_COOKIE));
+    let (_, _, me) = request(&app, Method::GET, "/api/auth/me", Some(ari_cookie), None).await;
+    assert_eq!(me["user"]["name"], "Ari");
+    assert_eq!(
+        request(&app, Method::GET, &ari_route, Some(ari_cookie), None)
+            .await
+            .0,
+        StatusCode::OK
+    );
+
+    let (status, headers, switched) = request(
+        &app,
+        Method::POST,
+        "/api/auth/login",
+        Some(ari_cookie),
+        Some(json!({"email": "beck@example.invalid", "password": PASSWORD})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(switched["user"]["name"], "Beck");
+    assert_eq!(switched["user"]["id"], *beck_id);
+    let switched_cookie = session_cookie(&headers);
+    assert!(switched_cookie != *ari_cookie);
+    assert_eq!(
+        request(&app, Method::GET, "/api/auth/me", Some(ari_cookie), None)
+            .await
+            .2,
+        json!({"user": null})
+    );
+    assert_eq!(
+        request(&app, Method::GET, &ari_route, Some(&ari_device), None)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        request(&app, Method::GET, &beck_route, Some(beck_device), None)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        request(&app, Method::GET, &ari_route, Some(&switched_cookie), None)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+
+    let (_, _, roster) = request(
+        &app,
+        Method::GET,
+        "/api/profiles",
+        Some(&switched_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(
+        roster["profiles"],
+        json!([{
+            "id": beck_profile["id"], "name": "Beck", "goal_id": "frontend-developer"
+        }])
+    );
+    let (_, _, legacy) =
+        request(&app, Method::GET, &beck_route, Some(&switched_cookie), None).await;
+    assert_eq!(legacy["profile"]["name"], "Beck");
+    for uri in ["/api/profiles", "/api/learning/credentials", STANDING] {
+        let (status, _, rejected) = request_as(
+            &app,
+            Method::GET,
+            uri,
+            Some(&switched_cookie),
+            Some(ari_id),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(rejected["code"], "account_changed");
+    }
+
+    let portfolio = "/api/learning/credentials";
+    let credential = json!({"name": "Example Award", "issuer": "Example Academy", "url": "https://certs.example.invalid/award"});
+    let prior_credentials = request(&app, Method::GET, portfolio, Some(&switched_cookie), None)
+        .await
+        .2;
+    for (method, uri, data) in [
+        (
+            Method::POST,
+            "/api/profiles",
+            Some(profile("frontend-developer")),
+        ),
+        (Method::POST, portfolio, Some(credential.clone())),
+        (Method::PUT, STANDING, Some(json!({"participating": true}))),
+        (Method::POST, "/api/auth/logout", None),
+    ] {
+        let (status, headers, rejected) = request_as(
+            &app,
+            method,
+            uri,
+            Some(&switched_cookie),
+            Some(ari_id),
+            data,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(rejected["code"], "account_changed");
+        assert!(!headers.contains_key(header::SET_COOKIE));
+    }
+    for cookie in [None, Some(ari_cookie.as_str())] {
+        assert_eq!(
+            request_as(
+                &app,
+                Method::POST,
+                "/api/profiles",
+                cookie,
+                Some(ari_id),
+                Some(profile("frontend-developer"))
+            )
+            .await
+            .2["code"],
+            "account_changed"
+        );
+    }
+    assert_eq!(
+        request(&app, Method::GET, portfolio, Some(&switched_cookie), None)
+            .await
+            .2,
+        prior_credentials
+    );
+    assert_eq!(
+        request(
+            &app,
+            Method::GET,
+            "/api/profiles",
+            Some(&switched_cookie),
+            None
+        )
+        .await
+        .2,
+        roster
+    );
+    assert_eq!(
+        request(&app, Method::GET, STANDING, Some(&switched_cookie), None)
+            .await
+            .2["participating"],
+        false
+    );
+    assert_eq!(
+        request_as(
+            &app,
+            Method::POST,
+            portfolio,
+            Some(&switched_cookie),
+            Some(beck_id),
+            Some(credential)
+        )
+        .await
+        .0,
+        StatusCode::CREATED
+    );
+
+    let explicit = json!({"version": legacy["version"], "profile": {"name":"Beck's route", "goal_id":"frontend-developer", "experience_years":5, "skills":[], "added":[], "excluded":[]}});
+    let (status, _, updated) = request_as(
+        &app,
+        Method::PUT,
+        &beck_route,
+        Some(&switched_cookie),
+        Some(beck_id),
+        Some(explicit),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated["profile"]["name"], "Beck's route");
+    let (_, _, me) = request(
+        &app,
+        Method::GET,
+        "/api/auth/me",
+        Some(&switched_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(me["user"]["name"], "Beck");
+    let (status, headers, signed_out) = request_as(
+        &app,
+        Method::POST,
+        "/api/auth/logout",
+        Some(&switched_cookie),
+        Some(beck_id),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(headers.contains_key(header::SET_COOKIE));
+    assert_eq!(signed_out, json!({"user": null}));
+    assert_eq!(
+        request(&app, Method::GET, &beck_route, Some(beck_device), None)
+            .await
+            .0,
+        StatusCode::OK
+    );
+
+    drop(app);
+    close_database(administrator, pool, &schema).await;
 }
 
 fn session_cookie(headers: &HeaderMap) -> String {

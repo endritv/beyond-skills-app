@@ -132,7 +132,7 @@ impl Store {
             while let Some(row) = rows.next()? {
                 let id: String = row.get(0)?;
                 let profile: Profile = serde_json::from_str(&row.get::<_, String>(1)?)?;
-                profiles.push(ProfileSummary::new(id, profile));
+                profiles.push(ProfileSummary::new(id, profile, "Unnamed profile"));
             }
             ProfileSummary::sort(&mut profiles);
             Ok(profiles)
@@ -225,11 +225,8 @@ impl Store {
 }
 
 impl ProfileSummary {
-    pub fn new(id: String, profile: Profile) -> Self {
-        let name = profile.name.unwrap_or_else(|| {
-            let prefix: String = id.chars().take(8).collect();
-            format!("Developer {prefix}")
-        });
+    pub fn new(id: String, profile: Profile, fallback_name: &str) -> Self {
+        let name = profile.name.unwrap_or_else(|| fallback_name.to_owned());
         Self {
             id,
             name,

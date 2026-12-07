@@ -28,6 +28,7 @@ use crate::{
     store::{Journal, ProfileSummary, Record, Store},
 };
 
+pub use auth::browser_origin;
 pub use hosted::hosted_app;
 
 const MAX_JSON_BYTES: usize = 32 * 1024;

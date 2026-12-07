@@ -29,6 +29,8 @@ const RATE_WINDOW: Duration = Duration::from_secs(60);
 const MAX_ATTEMPTS: u16 = 5;
 const MAX_TOTAL_ATTEMPTS: u16 = 60;
 const MAX_PASSWORD_BYTES: usize = 128 * 4;
+const EXPECTED_ACCOUNT: &str = "x-switchyard-account";
+const ACCOUNT_CHANGED: &str = "The signed-in account has changed. Refresh and try again.";
 
 #[derive(Clone)]
 pub struct Auth {
@@ -58,12 +60,12 @@ pub struct AuthError(StatusCode, &'static str);
 
 impl IntoResponse for AuthError {
     fn into_response(self) -> Response {
-        (
-            self.0,
-            [(header::CACHE_CONTROL, "no-store")],
-            Json(serde_json::json!({"error": self.1})),
-        )
-            .into_response()
+        let body = if self.1 == ACCOUNT_CHANGED {
+            serde_json::json!({"error": self.1, "code": "account_changed"})
+        } else {
+            serde_json::json!({"error": self.1})
+        };
+        (self.0, [(header::CACHE_CONTROL, "no-store")], Json(body)).into_response()
     }
 }
 
@@ -80,6 +82,26 @@ fn unavailable() -> AuthError {
 
 fn invalid_credentials() -> AuthError {
     AuthError(StatusCode::UNAUTHORIZED, "Email or password is incorrect.")
+}
+
+fn account_changed() -> AuthError {
+    AuthError(StatusCode::CONFLICT, ACCOUNT_CHANGED)
+}
+
+fn expected_account(headers: &HeaderMap) -> Result<Option<Uuid>, AuthError> {
+    let mut values = headers.get_all(EXPECTED_ACCOUNT).iter();
+    let Some(value) = values.next() else {
+        return Ok(None);
+    };
+    if values.next().is_some() {
+        return Err(account_changed());
+    }
+    value
+        .to_str()
+        .ok()
+        .and_then(|value| Uuid::parse_str(value).ok())
+        .map(Some)
+        .ok_or_else(account_changed)
 }
 
 fn throttled() -> AuthError {
@@ -107,37 +129,41 @@ struct Credentials {
     password: String,
 }
 
-impl Auth {
-    pub fn new(pool: PgPool, browser_origin: String) -> Result<Self, String> {
-        let url = Url::parse(&browser_origin).map_err(|_| "Invalid browser origin".to_owned())?;
-        let loopback = match url.host() {
-            Some(url_host) => {
-                let hostname = url_host.to_string();
-                hostname == "localhost"
-                    || hostname
-                        .trim_matches(['[', ']'])
-                        .parse::<std::net::IpAddr>()
-                        .is_ok_and(|address| address.is_loopback())
-            }
-            None => false,
-        };
-        let secure = url.scheme() == "https";
-        if !(secure || url.scheme() == "http" && loopback)
-            || url.host().is_none()
-            || url.path() != "/"
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some()
-        {
-            return Err("Browser origin must be an HTTPS origin or a loopback HTTP origin".into());
+pub fn browser_origin(value: &str) -> Result<Url, String> {
+    let url = Url::parse(value).map_err(|_| "Invalid browser origin".to_owned())?;
+    let loopback = match url.host() {
+        Some(url_host) => {
+            let hostname = url_host.to_string();
+            hostname == "localhost"
+                || hostname
+                    .trim_matches(['[', ']'])
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(|address| address.is_loopback())
         }
+        None => false,
+    };
+    if !(url.scheme() == "https" || url.scheme() == "http" && loopback)
+        || url.host().is_none()
+        || url.path() != "/"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("Browser origin must be an HTTPS origin or a loopback HTTP origin".into());
+    }
+    Ok(url)
+}
+
+impl Auth {
+    pub fn new(pool: PgPool, origin: String) -> Result<Self, String> {
+        let url = browser_origin(&origin)?;
         let dummy_hash = hash_password(b"Public fallback for unknown accounts")
             .map_err(|_| "Could not initialize account authentication".to_owned())?;
         Ok(Self {
             pool,
             origin: url.origin().ascii_serialization(),
-            secure,
+            secure: url.scheme() == "https",
             hashing: Arc::new(Semaphore::new(4)),
             attempts: Arc::new(Mutex::new(Attempts {
                 start: Instant::now(),
@@ -306,7 +332,13 @@ where
         parts: &mut Parts,
         state: &S,
     ) -> Result<Option<Self>, Self::Rejection> {
-        Auth::from_ref(state).user(&parts.headers).await
+        let user = Auth::from_ref(state).user(&parts.headers).await?;
+        if let Some(expected) = expected_account(&parts.headers)?
+            && user.as_ref().map(|user| user.id) != Some(expected)
+        {
+            return Err(account_changed());
+        }
+        Ok(user)
     }
 }
 
@@ -488,7 +520,17 @@ async fn login(
 }
 
 async fn logout(State(auth): State<Auth>, headers: HeaderMap) -> Result<Response, AuthError> {
-    if let Some(digest) = auth.session_digest(&headers) {
+    let expected = expected_account(&headers)?;
+    let digest = auth.session_digest(&headers);
+    if let Some(expected) = expected {
+        let digest = digest.ok_or_else(account_changed)?;
+        let signed_out = sqlx::query(
+            "DELETE FROM auth_sessions WHERE digest = $1 AND account_id = $2 AND expires_at > now()",
+        ).bind(digest).bind(expected).execute(&auth.pool).await.map_err(|_| unavailable())?;
+        if signed_out.rows_affected() == 0 {
+            return Err(account_changed());
+        }
+    } else if let Some(digest) = digest {
         sqlx::query("DELETE FROM auth_sessions WHERE digest = $1")
             .bind(digest)
             .execute(&auth.pool)

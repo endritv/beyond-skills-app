@@ -164,7 +164,7 @@ async fn list_profiles(
     .fetch_all(&state.pool)
     .await?
     .into_iter()
-    .map(|(id, PgJson(profile))| ProfileSummary::new(id.to_string(), profile))
+    .map(|(id, PgJson(profile))| ProfileSummary::new(id.to_string(), profile, &owner.name))
     .collect();
     ProfileSummary::sort(&mut profiles);
     Ok(Json(ProfileDirectory { profiles }))
@@ -196,7 +196,10 @@ async fn create_profile(
     )
     .await?;
     transaction.commit().await?;
-    Ok((StatusCode::CREATED, Json(Snapshot::new(&record, steps))))
+    Ok((
+        StatusCode::CREATED,
+        named_snapshot(Snapshot::new(&record, steps), &owner),
+    ))
 }
 
 async fn get_profile(
@@ -212,7 +215,7 @@ async fn get_profile(
     )
     .await?;
     let steps = plan_record(&state.catalog, &record)?;
-    Ok(Json(Snapshot::new(&record, steps)))
+    Ok(named_snapshot(Snapshot::new(&record, steps), &owner))
 }
 
 async fn get_journal(
@@ -275,7 +278,7 @@ async fn update_profile(
         apply_profile(&state.catalog, record, update.profile)
     })
     .await
-    .map(Json)
+    .map(|snapshot| named_snapshot(snapshot, &owner))
 }
 
 async fn update_progress(
@@ -291,7 +294,15 @@ async fn update_progress(
         apply_progress(&state.catalog, record, update)
     })
     .await
-    .map(Json)
+    .map(|snapshot| named_snapshot(snapshot, &owner))
+}
+
+fn named_snapshot(mut snapshot: Snapshot, owner: &User) -> Json<Snapshot> {
+    snapshot
+        .profile
+        .name
+        .get_or_insert_with(|| owner.name.clone());
+    Json(snapshot)
 }
 
 async fn get_advice(
