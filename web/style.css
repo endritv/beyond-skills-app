@@ -846,27 +846,40 @@ fieldset { border: 0; padding: 0; margin: 1.25rem 0 0; min-width: 0; }
   --regalia: #e0c4ad;
   --regalia-shadow: #392b3b;
   --insignia: polygon(0 32%, 100% 32%, 100% 68%, 0 68%);
+  --portrait-frame: inset(0);
+  --portrait-border: clamp(2px, 3.5%, 5px);
+  --portrait-scene: url("/characters/rank-common.webp");
+  --scene-base: #56666a;
+  --insignia-edge: 4%;
   position: relative;
+  isolation: isolate;
   display: block;
   aspect-ratio: 1;
-  overflow: hidden;
-  outline: 1px solid var(--regalia);
-  outline-offset: -1px;
-  background: #3b314b;
+  clip-path: var(--portrait-frame);
+  background: var(--regalia);
+  box-shadow: inset 0 -4px var(--regalia-shadow);
 }
-.character-portrait img {
+.character-portrait > img {
+  position: absolute;
+  z-index: 1;
+  inset: var(--portrait-border);
   display: block;
-  inline-size: 100%;
-  block-size: 100%;
-  object-fit: cover;
+  inline-size: calc(100% - 2 * var(--portrait-border));
+  block-size: calc(100% - 2 * var(--portrait-border));
+  padding: 7% 6% 1%;
+  clip-path: var(--portrait-frame);
+  background: var(--scene-base) var(--portrait-scene) center / cover no-repeat;
+  object-fit: contain;
+  object-position: center bottom;
   image-rendering: pixelated;
 }
 .character-portrait[data-tier]::before,
 .character-portrait[data-tier]::after {
   content: "";
   position: absolute;
-  inset: auto 0 0 auto;
-  inline-size: clamp(.94rem, 26%, 1.9rem);
+  z-index: 2;
+  inset: auto var(--insignia-edge) var(--insignia-edge) auto;
+  inline-size: clamp(.8rem, 23%, 1.7rem);
   aspect-ratio: 1;
   pointer-events: none;
 }
@@ -882,26 +895,47 @@ fieldset { border: 0; padding: 0; margin: 1.25rem 0 0; min-width: 0; }
 .character-portrait[data-tier="uncommon"] {
   --regalia: #afd9bf;
   --regalia-shadow: #263a37;
+  --portrait-frame: polygon(0 0, 84% 0, 100% 16%, 100% 100%, 16% 100%, 0 84%);
+  --portrait-scene: url("/characters/rank-uncommon.webp");
+  --scene-base: #477367;
   --insignia: polygon(0 50%, 50% 8%, 100% 50%, 100% 72%, 50% 32%, 0 72%);
 }
 .character-portrait[data-tier="rare"] {
   --regalia: #b7ddf7;
   --regalia-shadow: #26364f;
+  --portrait-frame: polygon(15% 0, 85% 0, 100% 15%, 100% 85%, 85% 100%, 15% 100%, 0 85%, 0 15%);
+  --portrait-scene: url("/characters/rank-rare.webp");
+  --scene-base: #506fa1;
+  --insignia-edge: 8%;
   --insignia: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
 }
 .character-portrait[data-tier="epic"] {
   --regalia: #e3bdf2;
   --regalia-shadow: #492d58;
+  --portrait-frame: polygon(16% 0, 84% 0, 84% 8%, 92% 8%, 92% 16%, 100% 16%, 100% 84%, 92% 84%, 92% 92%, 84% 92%, 84% 100%, 16% 100%, 16% 92%, 8% 92%, 8% 84%, 0 84%, 0 16%, 8% 16%, 8% 8%, 16% 8%);
+  --portrait-scene: url("/characters/rank-epic.webp");
+  --scene-base: #784f91;
+  --insignia-edge: 8%;
   --insignia: polygon(0 0, 36% 25%, 50% 0, 64% 25%, 100% 0, 78% 58%, 64% 58%, 64% 100%, 36% 100%, 36% 58%, 22% 58%);
 }
 .character-portrait[data-tier="legendary"] {
   --regalia: #ffda87;
   --regalia-shadow: #4b302d;
+  --portrait-frame: polygon(0 19%, 14% 19%, 14% 9%, 34% 9%, 50% 0, 66% 9%, 86% 9%, 86% 19%, 100% 19%, 100% 81%, 88% 81%, 88% 91%, 73% 91%, 64% 100%, 36% 100%, 27% 91%, 12% 91%, 12% 81%, 0 81%);
+  --portrait-border: clamp(2.5px, 4.5%, 6px);
+  --portrait-scene: url("/characters/rank-legendary.webp");
+  --scene-base: #9e6858;
+  --insignia-edge: 13%;
   --insignia: polygon(0 22%, 30% 48%, 50% 8%, 70% 48%, 100% 22%, 86% 84%, 14% 84%);
 }
 .character-portrait[data-tier="mythic"] {
   --regalia: #ffe9be;
   --regalia-shadow: #582d4c;
+  --portrait-frame: polygon(22% 12%, 36% 12%, 36% 5%, 44% 5%, 44% 0, 56% 0, 56% 5%, 64% 5%, 64% 12%, 78% 12%, 92% 26%, 92% 39%, 100% 39%, 100% 61%, 92% 61%, 92% 74%, 78% 88%, 64% 88%, 64% 95%, 56% 95%, 56% 100%, 44% 100%, 44% 95%, 36% 95%, 36% 88%, 22% 88%, 8% 74%, 8% 61%, 0 61%, 0 39%, 8% 39%, 8% 26%);
+  --portrait-border: clamp(2.5px, 5%, 6px);
+  --portrait-scene: url("/characters/rank-mythic.webp");
+  --scene-base: #6f4c82;
+  --insignia-edge: 17%;
   --insignia: polygon(40% 0, 60% 0, 60% 30%, 85% 12%, 100% 27%, 72% 40%, 100% 40%, 100% 60%, 72% 60%, 100% 73%, 85% 88%, 60% 70%, 60% 100%, 40% 100%, 40% 70%, 15% 88%, 0 73%, 28% 60%, 0 60%, 0 40%, 28% 40%, 0 27%, 15% 12%, 40% 30%);
 }
 

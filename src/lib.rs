@@ -121,7 +121,7 @@ fn with_assets(api: Router) -> Router {
         )
         .nest("/api", api);
 
-    for &(path, bytes) in CHARACTER_PORTRAITS {
+    for &(path, bytes) in CHARACTER_ART {
         router = router.route(
             path,
             get(move || async move { ([(header::CONTENT_TYPE, "image/webp")], bytes) }),
@@ -130,28 +130,31 @@ fn with_assets(api: Router) -> Router {
     router
 }
 
-macro_rules! portraits {
-    ($($id:literal),+ $(,)?) => {
-        &[$((
-            concat!("/characters/", $id, ".webp"),
-            include_bytes!(concat!("../web/characters/", $id, ".webp")).as_slice(),
-        ),(
-            concat!("/characters/", $id, "-veteran.webp"),
-            include_bytes!(concat!("../web/characters/", $id, "-veteran.webp")).as_slice(),
-        )),+]
+macro_rules! webp {
+    ($name:expr) => {
+        (
+            concat!("/characters/", $name, ".webp"),
+            include_bytes!(concat!("../web/characters/", $name, ".webp")).as_slice(),
+        )
     };
 }
 
-const CHARACTER_PORTRAITS: &[(&str, &[u8])] = portraits![
-    "cartographer-male",
-    "cartographer-female",
-    "mechanist-male",
-    "mechanist-female",
-    "signal-keeper-male",
-    "signal-keeper-female",
-    "archivist-male",
-    "archivist-female",
-];
+macro_rules! character_art {
+    (portraits: [$($id:literal),+], scenes: [$($tier:literal),+]) => {
+        &[
+            $(webp!($id), webp!(concat!($id, "-veteran")),)+
+            $(webp!(concat!("rank-", $tier)),)+
+        ]
+    };
+}
+
+const CHARACTER_ART: &[(&str, &[u8])] = character_art!(
+    portraits: [
+        "cartographer-male", "cartographer-female", "mechanist-male", "mechanist-female",
+        "signal-keeper-male", "signal-keeper-female", "archivist-male", "archivist-female"
+    ],
+    scenes: ["common", "uncommon", "rare", "epic", "legendary", "mythic"]
+);
 
 async fn catalog(State(state): State<AppState>) -> Response {
     Json(&*state.catalog).into_response()
