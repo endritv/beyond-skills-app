@@ -16,9 +16,11 @@
         <span id="active-developer" class="site-label">Developer skill quests</span>
         <div class="developer-actions">
           <button type="button" class="button button-small" id="open-map-directory" hidden>Browse maps</button>
+          <a class="button button-small account-site-link" id="account-site" hidden>Developer accounts</a>
           <button type="button" class="button button-small" id="open-account" hidden>Sign in</button>
+          <button type="button" class="button button-small" id="switch-developer-account" aria-haspopup="dialog" hidden>Switch developer</button>
           <button type="button" class="button button-small" id="sign-out" hidden>Sign out</button>
-          <button type="button" class="button button-small" id="open-developer-picker" aria-haspopup="dialog" hidden>Switch developer</button>
+          <button type="button" class="button button-small" id="open-developer-picker" aria-haspopup="dialog" hidden>Saved profiles</button>
         </div>
       </div>
     </header>
@@ -99,7 +101,7 @@
             <form id="profile-form">
               <fieldset id="profile-fields">
                 <div class="field">
-                  <label for="developer-name">Developer name</label>
+                  <label for="developer-name" id="developer-name-label">Developer name</label>
                   <input id="developer-name" type="text" maxlength="60" autocomplete="off" required>
                 </div>
                 <div class="field">
@@ -131,7 +133,7 @@
     </main>
     <dialog id="developer-picker" class="developer-picker" aria-labelledby="developer-picker-title">
       <div class="picker-head">
-        <h2 id="developer-picker-title">Choose a developer</h2>
+        <h2 id="developer-picker-title">Saved profiles</h2>
         <button type="button" id="close-developer-picker" class="button button-small">Close</button>
       </div>
       <p class="picker-note" id="picker-scope">Profiles saved on this computer.</p>

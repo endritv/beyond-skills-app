@@ -20,7 +20,7 @@ async function seedProfile(page, name, skills = []) {
 }
 
 async function selectDeveloper(page, name) {
-  await page.getByRole("button", { name: "Switch developer", exact: true }).tap();
+  await page.getByRole("button", { name: "Saved profiles", exact: true }).tap();
   await page.getByRole("button", { name: "Switch to " + name, exact: true }).tap();
   await page.locator("#active-developer").filter({ hasText: name }).waitFor();
 }

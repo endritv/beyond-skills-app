@@ -6,6 +6,7 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
   let countRequest = 0;
   let selectedGoal;
   let register = false;
+  let switching = false;
   let submitting = false;
   const picker = ui["map-preview"];
   const account = ui["account-dialog"];
@@ -129,11 +130,14 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
     else if (!roster.length) content.append(el("p", "Explore a map and save it here."));
     else {
       const list = el("ul", "", "saved-map-list");
-      for (const profile of roster) {
+      for (const [index, profile] of roster.entries()) {
         const goalName = goals.get(profile.goal_id)?.name || profile.goal_id;
         const route = el("li");
-        route.append(button("Open " + goalName, () => openRoute(profile.id)),
-          el("span", profile.name, "saved-route-name"));
+        const open = button("Open " + goalName, () => openRoute(profile.id));
+        const description = el("span", profile.label, "saved-route-name");
+        description.id = "saved-route-name-" + index;
+        open.setAttribute("aria-describedby", description.id);
+        route.append(open, description);
         list.append(route);
       }
       content.append(list);
@@ -148,9 +152,10 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
   function updateMode(creating) {
     register = creating;
     const title = creating ? "Create account" : "Sign in";
-    ui["account-title"].textContent = title;
+    ui["account-title"].textContent = switching ? "Switch developer" : title;
     ui["account-submit"].textContent = title;
     ui["account-mode"].textContent = creating ? "Use an existing account" : "Create an account";
+    ui["account-mode"].hidden = switching;
     ui["account-name-field"].hidden = !creating;
     ui["account-name"].required = creating;
     ui["account-password"].autocomplete = creating ? "new-password" : "current-password";
@@ -159,14 +164,31 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
     clearAuthError();
   }
 
-  function showAccount(goal, creating) {
+  function showAccount(goal, creating, switchDeveloper = false) {
     selectedGoal = goal;
+    switching = switchDeveloper;
     ui["account-form"].reset();
     updateMode(creating);
-    ui["account-goal-note"].hidden = !goal;
-    ui["account-goal-note"].textContent = goal ? "Continue to " + goal.name + " after signing in." : "";
+    ui["account-goal-note"].hidden = !goal && !switching;
+    ui["account-goal-note"].textContent = switching
+      ? "Sign in with the other developer’s email and password."
+      : goal ? "Continue to " + goal.name + " after signing in." : "";
     account.showModal();
     ui[creating ? "account-name" : "account-email"].focus();
+  }
+
+  function resetSession() {
+    selectedGoal = undefined;
+    picker.close();
+    account.close();
+    ui["account-form"].reset();
+    clearAuthError();
+    ui["account-goal-note"].textContent = "";
+    ui["map-preview-title"].textContent = "";
+    ui["map-preview-content"].replaceChildren();
+    ui["map-search"].value = "";
+    ui["map-category"].value = "";
+    filterDirectory();
   }
 
   async function submit(event) {
@@ -207,6 +229,7 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
     saveMap(goal.id);
   });
   ui["open-account"].addEventListener("click", () => showAccount(undefined, false));
+  ui["switch-developer-account"].addEventListener("click", () => showAccount(undefined, false, true));
   ui["close-account"].addEventListener("click", () => account.close());
   account.addEventListener("cancel", (event) => { if (submitting) event.preventDefault(); });
   account.addEventListener("close", () => ui["account-form"].reset());
@@ -226,5 +249,5 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
   ui["retry-map-counts"].addEventListener("click", refreshCounts);
   renderDirectory();
   filterDirectory();
-  return { refreshCounts, renderOwned, showAccount, goal: (id) => goals.get(id) };
+  return { refreshCounts, renderOwned, showAccount, resetSession, goal: (id) => goals.get(id) };
 }

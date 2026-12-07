@@ -6,6 +6,7 @@ The account edition serves the map directory and private routes from one origin.
 |---|---|---|
 | `SWITCHYARD_ORIGIN` | App environment | Exact browser origin used to validate writes. HTTP is accepted only for loopback. HTTPS enables the secure host-only session cookie. |
 | `SWITCHYARD_HTTP_PORT` | Compose environment | Local published port, 3108 by default. The helper derives the default origin from it. |
+| `SWITCHYARD_ACCOUNT_ORIGIN` | Offline app environment, optional | Show a **Developer accounts** link to the configured account edition. Use HTTPS or a loopback HTTP origin. |
 | `DATABASE_URL` | App environment or deployment secret | PostgreSQL connection string. Compose supplies a credential-free address. |
 | `SWITCHYARD_DATABASE_PASSWORD_FILE` | App environment | Path to the database password mounted by the secret manager. Compose mounts it read-only. |
 | `SWITCHYARD_BIND`, `SWITCHYARD_PORT` | App environment | HTTP listener inside the service. Compose binds the container interface and publishes only on host loopback. |

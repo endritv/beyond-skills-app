@@ -1,6 +1,7 @@
 "use strict";
 
 const storageKey = "switchyard.profile";
+const accountChangeKey = "switchyard.account-change";
 const levels = ["Familiar", "Working", "Confident"];
 const ui = Object.fromEntries(
   Array.from(document.querySelectorAll("[id]"), (element) => [element.id, element]),
@@ -54,6 +55,21 @@ function saveProfileID(id) {
   }
 }
 
+function notifyAccountChange() {
+  try {
+    localStorage.setItem(accountChangeKey, Date.now() + ":" + Math.random());
+  } catch {
+    // A blocked storage API does not change the signed-in session.
+  }
+}
+
+window.addEventListener("storage", (event) => {
+  if (event.key === accountChangeKey) window.location.reload();
+});
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted && hosted) window.location.reload();
+});
+
 function el(tag, attributes = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attributes)) {
@@ -90,6 +106,7 @@ function setBusy(value) {
   ui["open-developer-picker"].disabled = value;
   ui["new-developer"].disabled = value;
   ui["open-map-directory"].disabled = value;
+  ui["switch-developer-account"].disabled = value;
   ui["sign-out"].disabled = value;
   renderRoster();
   for (const button of ui.workspace.querySelectorAll("[data-request]")) {
@@ -98,9 +115,15 @@ function setBusy(value) {
 }
 
 async function request(path, method = "GET", payload) {
-  const options = { method, headers: { Accept: "application/json" } };
+  const options = { method, cache: "no-store", headers: { Accept: "application/json" } };
   const generation = accountGeneration;
-  if (method !== "GET") options.headers["X-Switchyard-Request"] = "1";
+  if (method !== "GET") {
+    options.headers["X-Switchyard-Request"] = "1";
+  }
+  if (hosted && user && (path === "/auth/logout" || path.startsWith("/profiles") ||
+      path.startsWith("/learning/") || path.startsWith("/maps/"))) {
+    options.headers["X-Switchyard-Account"] = user.id;
+  }
   if (payload !== undefined) {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(payload);
@@ -115,8 +138,11 @@ async function request(path, method = "GET", payload) {
   if (!response.ok || !data) {
     const error = new Error(data?.error || "Switchyard returned an unexpected response.");
     error.status = response.status;
-    if (response.status === 401 && hosted && user && generation === accountGeneration && !path.startsWith("/auth/")) {
-      expireAccount();
+    const authRoute = path.startsWith("/auth/");
+    if (hosted && generation === accountGeneration &&
+        (data?.code === "account_changed" && (!authRoute || path === "/auth/logout") ||
+          response.status === 401 && user && !authRoute)) {
+      await recoverAccountSession();
       error.sessionExpired = true;
     }
     throw error;
@@ -154,6 +180,7 @@ async function boot() {
     } catch (error) {
       if (error.status !== 404) throw error;
     }
+    offerAccountSite();
     ui["open-developer-picker"].hidden = false;
     refreshRoster();
     if (profileId) {
@@ -180,6 +207,19 @@ async function boot() {
   }
 }
 
+async function offerAccountSite() {
+  try {
+    const { url } = await request("/account-site");
+    if (!url) return;
+    const target = new URL(url);
+    if (!["http:", "https:"].includes(target.protocol) || target.username || target.password) return;
+    ui["account-site"].href = target.href;
+    ui["account-site"].hidden = false;
+  } catch {
+    // The offline planner can run without a hosted account site.
+  }
+}
+
 async function setupHosted(currentUser) {
   hosted = true;
   user = currentUser;
@@ -193,6 +233,7 @@ async function setupHosted(currentUser) {
   ui["developer-picker-title"].textContent = "Saved routes";
   ui["picker-scope"].textContent = "Routes saved to this account.";
   ui["open-developer-picker"].textContent = "Saved routes";
+  ui["developer-name-label"].textContent = "Route name";
   ui["new-developer"].textContent = "Browse maps";
   learning = import("/learning.js").catch(() => null);
   showDirectory(false);
@@ -224,7 +265,7 @@ function showDirectory(focus = true) {
   ui["developer-rank"].hidden = true;
   ui["route-credentials"].hidden = true;
   renderDeveloperState();
-  accountUI.renderOwned(user, roster, rosterLoad);
+  renderOwnedMaps();
   if (focus) ui["map-directory-title"].focus();
 }
 
@@ -250,16 +291,18 @@ function chooseHostedMap(goalId) {
   ui["setup-title"].focus();
 }
 
-function clearHostedAccount() {
+function clearHostedAccount(account = null, keepStoredProfile = false) {
   accountGeneration++;
-  user = null;
+  user = account;
   snapshot = undefined;
   draft = undefined;
   roster = [];
   rosterRequest++;
   rosterLoad = "idle";
   resetDeveloperView();
-  saveProfileID(null);
+  if (keepStoredProfile) profileId = null;
+  else saveProfileID(null);
+  accountUI.resetSession();
   ui["developer-picker"].close();
   ui["developer-roster"].replaceChildren();
   ui["profile-form"].reset();
@@ -270,20 +313,39 @@ function clearHostedAccount() {
   ui["goal-preview"].replaceChildren();
   ui["route-credentials"].replaceChildren();
   credentialContext = undefined;
+  announce("");
   renderWorkspace();
   showDirectory();
 }
 
-function expireAccount() {
+async function recoverAccountSession() {
   const pendingGoal = !snapshot && editing && !ui.workspace.hidden ? ui.goal.value : undefined;
-  clearHostedAccount();
-  notice("Your session expired. Sign in to continue.", "Sign in again",
-    () => accountUI.showAccount(accountUI.goal(pendingGoal), false));
+  const previousProfile = profileId;
+  clearHostedAccount(null, true);
+  const generation = accountGeneration;
+  try {
+    const session = await request("/auth/me");
+    if (generation !== accountGeneration) return;
+    if (session.user) {
+      user = session.user;
+      notice();
+      showDirectory();
+      refreshRoster();
+    } else {
+      if (previousProfile && readProfileID() === previousProfile) saveProfileID(null);
+      notice("Your session expired. Sign in to continue.", "Sign in again",
+        () => accountUI.showAccount(accountUI.goal(pendingGoal), false));
+    }
+  } catch {
+    if (generation === accountGeneration) {
+      notice("Could not check your session.", "Check session again", recoverAccountSession);
+    }
+  }
 }
 
 function acceptAccount(account, goalId) {
-  accountGeneration++;
-  user = account;
+  clearHostedAccount(account);
+  notifyAccountChange();
   notice();
   refreshRoster();
   if (goalId) chooseHostedMap(goalId);
@@ -297,9 +359,14 @@ async function signOut() {
   try {
     await request("/auth/logout", "POST");
     clearHostedAccount();
+    notifyAccountChange();
     announce("Signed out.");
   } catch (error) {
-    if (error.status === 401) clearHostedAccount();
+    if (error.sessionExpired) return;
+    if (error.status === 401) {
+      clearHostedAccount();
+      notifyAccountChange();
+    }
     else notice("Could not sign out. " + error.message, "Try again", signOut);
   } finally {
     setBusy(false);
@@ -347,18 +414,20 @@ function openEditor() {
 }
 
 function developerName(developer) {
-  return developer.profile.name || roster.find(({ id }) => id === developer.id)?.name || "";
+  return developer.profile.name || roster.find(({ id }) => id === developer.id)?.name ||
+    (hosted ? user?.name || "Unnamed route" : "Unnamed profile");
 }
 
 function renderDeveloperState() {
   ui["active-developer"].textContent = hosted ? user?.name || "Developer skill quests" : snapshot
-    ? developerName(snapshot) || "Saved developer"
+    ? developerName(snapshot)
     : "New developer";
   if (hosted) {
     document.body.classList.toggle("signed-in", Boolean(user));
     ui["open-map-directory"].hidden = !user || !ui["map-directory"].hidden;
     ui["open-developer-picker"].hidden = !user;
     ui["open-account"].hidden = Boolean(user);
+    ui["switch-developer-account"].hidden = !user;
     ui["sign-out"].hidden = !user;
   }
 }
@@ -397,31 +466,29 @@ function renderRoster() {
   const container = ui["developer-roster"];
   if (!ui["developer-picker"].open) return;
   ui["picker-draft-note"].hidden = !editing || !snapshot;
+  ui["picker-draft-note"].textContent = hosted
+    ? "Opening another route clears unsaved edits."
+    : "Opening another profile clears unsaved edits.";
+  const items = hosted ? "routes" : "profiles";
   if (rosterLoad === "loading") {
-    container.replaceChildren(el("p", { class: "picker-note", role: "status" }, "Loading saved developers…"));
+    container.replaceChildren(el("p", { class: "picker-note", role: "status" }, "Loading saved " + items + "…"));
     return;
   }
   if (rosterLoad === "error") {
-    container.replaceChildren(el("p", { class: "picker-note", role: "status" }, "Could not load saved developers."),
-      action("Retry developer list", refreshRoster, "quiet"));
+    container.replaceChildren(el("p", { class: "picker-note", role: "status" }, "Could not load saved " + items + "."),
+      action("Retry saved " + items, refreshRoster, "quiet"));
     return;
   }
   if (!roster.length) {
-    container.replaceChildren(el("p", { class: "picker-note" }, "No saved developers yet."));
+    container.replaceChildren(el("p", { class: "picker-note" }, "No saved " + items + " yet."));
     return;
   }
   const list = el("ul", { class: "developer-list" });
-  const names = new Map();
-  for (const { name } of roster) {
-    const key = name.toLocaleLowerCase();
-    names.set(key, (names.get(key) || 0) + 1);
-  }
-  for (const developer of roster) {
+  for (const [index, developer] of rosterEntries().entries()) {
     const current = snapshot?.id === developer.id;
     const destination = catalog.goals.find(({ id }) => id === developer.goal_id);
-    const duplicate = names.get(developer.name.toLocaleLowerCase()) > 1;
-    const label = duplicate ? developer.name + " (" + developer.id.slice(-8) + ")" : developer.name;
-    const descriptionID = "developer-goal-" + developer.id;
+    const label = developer.label;
+    const descriptionID = "developer-goal-" + index;
     const button = action(label, () => {
       if (current) {
         ui["developer-picker"].close();
@@ -441,11 +508,40 @@ function renderRoster() {
   container.replaceChildren(list);
 }
 
+function rosterEntries() {
+  const fallback = hosted ? user?.name || "Unnamed route" : "Unnamed profile";
+  const entries = roster.map((profile) => ({ ...profile, name: profile.name || fallback }));
+  const counts = new Map();
+  for (const { name } of entries) {
+    const key = name.toLocaleLowerCase();
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const reserved = new Set(counts.keys());
+  const ordinals = new Map();
+  return entries.map((profile) => {
+    const key = profile.name.toLocaleLowerCase();
+    if (counts.get(key) === 1) return { ...profile, label: profile.name };
+    let suffix = ordinals.get(key) || 1;
+    let label = profile.name + " (" + suffix + ")";
+    while (reserved.has(label.toLocaleLowerCase())) {
+      suffix++;
+      label = profile.name + " (" + suffix + ")";
+    }
+    ordinals.set(key, suffix + 1);
+    reserved.add(label.toLocaleLowerCase());
+    return { ...profile, label };
+  });
+}
+
+function renderOwnedMaps() {
+  accountUI?.renderOwned(user, rosterEntries(), rosterLoad);
+}
+
 async function refreshRoster() {
   const requestID = ++rosterRequest;
   rosterLoad = "loading";
   renderRoster();
-  accountUI?.renderOwned(user, roster, rosterLoad);
+  renderOwnedMaps();
   try {
     const result = await request("/profiles");
     if (rosterRequest !== requestID) return;
@@ -460,7 +556,7 @@ async function refreshRoster() {
     rosterLoad = "error";
   }
   renderRoster();
-  accountUI?.renderOwned(user, roster, rosterLoad);
+  renderOwnedMaps();
 }
 
 function resetDeveloperView() {

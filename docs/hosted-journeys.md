@@ -2,17 +2,17 @@
 
 ## Browse, save, return
 
-### Switch developer accounts
-
-Choose **Switch developer** while signed in, then enter the other developer’s email and password. A cancelled or unsuccessful sign-in keeps the current session and route. A successful sign-in replaces this browser’s session in PostgreSQL, clears the previous workspace and opens the new developer’s saved maps. The header shows the registered display name, including when the account has no maps. Other tabs in this browser follow the change. Other devices keep their own sessions.
-
-**Saved routes** opens routes belonging to the current account. The offline edition calls its picker **Saved profiles**. A profile without a recorded name has an explicit unnamed label, and duplicate labels can be distinguished without exposing a fragment of an internal ID.
-
 A visitor opens a public map directory on a phone or desktop. Each map names the destination, shows the target skills and counts distinct accounts with a saved route on that map. An empty map shows zero. A visitor can explore it before choosing to save.
 
 Saving opens registration or login and keeps the chosen map. Registration asks for a display name, email and password. After sign-in the developer records their starting skills and saves the route. A returning developer can reopen their saved maps on another device. Signing out clears private data from the screen. Each account owns its profiles, journal, practice and coaching requests.
 
 On a station, open an official learning resource, practice and try a short knowledge check where available. The skill record distinguishes a self-rating, completed practice and a passed check. A credential track links to its issuer, shows preparation milestones and lets the learner record an award themselves. The issuer decides whether to grant a certificate. Reduced motion, keyboard navigation and a 320px viewport are acceptance cases.
+
+### Switch developer accounts
+
+Choose **Switch developer** while signed in, then enter the other developer’s email and password. A cancelled or unsuccessful sign-in keeps the current session and route. A successful sign-in replaces this browser’s session in PostgreSQL, clears the previous workspace and opens the new developer’s saved maps. The header shows the registered display name, including when the account has no maps. Other tabs in this browser follow the change. Other devices keep their own sessions.
+
+**Saved routes** opens routes belonging to the current account. The offline edition calls its picker **Saved profiles**. A saved route without a name uses the account owner’s display name. An unnamed offline profile appears as **Unnamed profile**. Numbered labels distinguish duplicate entries.
 
 ## Delivery through 9 December, 09:00 CET
 

@@ -453,6 +453,7 @@ fieldset { border: 0; padding: 0; margin: 1.25rem 0 0; min-width: 0; }
 }
 .developer-nav .site-label { overflow-wrap: anywhere; }
 .developer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .3rem .65rem; }
+.account-site-link { display: inline-flex; align-items: center; text-decoration: none; }
 .developer-actions:not(:has(> :not([hidden]))) { display: none; }
 .developer-picker {
   width: min(calc(100% - 2rem), 32rem);
@@ -716,9 +717,9 @@ fieldset { border: 0; padding: 0; margin: 1.25rem 0 0; min-width: 0; }
   .map-grid { grid-template-columns: minmax(0, 1fr); }
   .map-directory { padding-top: 1.55rem; }
   .hosted:not(.signed-in) .developer-nav #active-developer { display: none; }
-  .hosted.signed-in .site-header { display: grid; grid-template-columns: 1fr minmax(7rem, auto); padding-block: .5rem; gap: .4rem .7rem; }
-  .hosted.signed-in .developer-nav { display: contents; }
-  .hosted.signed-in .site-label { justify-self: end; max-width: 20ch; }
-  .hosted.signed-in .developer-actions { grid-column: 1 / -1; }
+  .hosted.signed-in .site-header, .site-header:has(#account-site:not([hidden])) { display: grid; grid-template-columns: 1fr minmax(7rem, auto); padding-block: .5rem; gap: .4rem .7rem; }
+  .hosted.signed-in .developer-nav, .site-header:has(#account-site:not([hidden])) .developer-nav { display: contents; }
+  .hosted.signed-in .site-label, .site-header:has(#account-site:not([hidden])) .site-label { justify-self: end; max-width: 20ch; }
+  .hosted.signed-in .developer-actions, .site-header:has(#account-site:not([hidden])) .developer-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-column: 1 / -1; }
   .hosted main:has(#map-directory:not([hidden])) .world { height: 7.25rem; }
 }

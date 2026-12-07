@@ -21,7 +21,7 @@ For the PostgreSQL account edition, start with [browse, register, save and retur
 1. Reopen Switchyard. The browser remembers the last developer.
 2. Open the profile picker to find a different developer saved on this computer. Each entry shows its name and goal.
 3. Selecting an entry loads that developer’s skills, route and journal. Starting a new profile leaves the previous developer’s data intact.
-4. Profiles saved by earlier versions appear with a generated label. The learner can rename one in the editor.
+4. An older offline profile without a recorded name appears as **Unnamed profile**. Open it and enter a name in the editor to make it easier to find next time.
 
 ## Record progress
 

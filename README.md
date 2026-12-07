@@ -18,6 +18,8 @@ scripts/compose up --build --detach --wait
 
 Open [Switchyard’s map directory](http://127.0.0.1:3108). Explore a map, choose **Save this map**, then create an account with a display name, email and password. Set your starting skills and build your route. Return to the same installation with your email and password to reopen your saved maps. On a phone, use a deployment served over HTTPS. The local Compose port listens on your computer’s loopback interface.
 
+On a shared browser, choose **Switch developer** and sign in with the next developer’s email and password. Their registered name appears in the header and **Saved routes** shows their maps. Cancelling or entering an incorrect password keeps your current account open.
+
 PostgreSQL keeps your data in the named Compose volume. `scripts/compose down` stops the stack and retains that volume. The helper generates a database password on first use under `${XDG_STATE_HOME:-$HOME/.local/state}/switchyard`. Keep this directory with your protected backups. The app runs as a non-root user and reads the password from a mounted secret. [Deployment settings and account security](docs/deployment.md)
 
 ## Open a previous offline installation
@@ -28,7 +30,7 @@ Install stable Rust and a C build toolchain. Run the following from the director
 SWITCHYARD_MODE=local cargo run --locked
 ~~~
 
-Open [the offline planner](http://127.0.0.1:3000). Anyone on that installation can use **Switch developer** to return to a local profile. Existing SQLite profiles remain on the original machine. Hosting starts with a separate PostgreSQL database.
+Open [the offline planner](http://127.0.0.1:3000). Anyone on that installation can use **Saved profiles** to return to a local profile. Set `SWITCHYARD_ACCOUNT_ORIGIN` to the account edition’s origin to offer a **Developer accounts** link in the offline header. Existing SQLite profiles remain on the original machine.
 
 ## Read your progress
 

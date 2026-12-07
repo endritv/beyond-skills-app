@@ -125,7 +125,7 @@ test("phone visitors explore maps, register, save, and return to their own route
   await button(page, "Browse maps").tap();
   await expectCount(page, baseline + 1);
   await startMap(page);
-  await page.getByLabel("Developer name").fill("Second Inventory route");
+  await page.getByLabel("Route name").fill("Second Inventory route");
   await button(page, "Build route").tap();
   await page.getByRole("button", { name: "Mark API done", exact: true }).waitFor();
   await button(page, "Browse maps").tap();
@@ -315,4 +315,152 @@ test("map comparison is opt-in, counts accounts once and refreshes after practic
       }
     }));
   }
+});
+
+test("switching developer accounts replaces private workspace data in every tab after successful sign-in", {
+  timeout: 90_000,
+  skip: !databaseUrl && !baseUrl ? "set TEST_DATABASE_URL or SWITCHYARD_TEST_URL for the account edition" : false,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const phone = { viewport: { width: 320, height: 780 }, hasTouch: true, reducedMotion: "reduce" };
+  const context = await browser.newContext(phone);
+  const otherDevice = await browser.newContext(phone);
+  const run = randomUUID();
+  const first = { name: "Morgan " + run.slice(0, 6), email: "morgan-" + run + "@example.test", password: run };
+  const second = { name: "Jordan " + run.slice(0, 6), email: "jordan-" + run + "@example.test", password: run };
+  const errors = [];
+  const prepare = async (device) => {
+    const page = await device.newPage();
+    page.setDefaultTimeout(8_000);
+    page.on("pageerror", (error) => errors.push(error.message));
+    return page;
+  };
+  const page = await prepare(context);
+  const secondDevice = await prepare(otherDevice);
+  await Promise.all([page.goto(origin), secondDevice.goto(origin)]);
+  const accountDialog = page.getByRole("dialog", { name: "Switch developer", exact: true });
+  const switchAccount = button(page, "Switch developer");
+  const routeName = "Warehouse notes";
+  const secondRouteName = "Accessibility notes";
+  const headers = { Origin: origin, "X-Switchyard-Request": "1" };
+  const expectAccount = (tab, account) =>
+    tab.locator("#active-developer").getByText(account.name, { exact: true }).waitFor();
+  const openSwitchDialog = async () => {
+    await switchAccount.tap();
+    await accountDialog.waitFor();
+    assert.equal(await button(accountDialog, "Create an account").isVisible(), false);
+  };
+
+  await startMap(page);
+  await register(page, first);
+  await expectAccount(page, first);
+  const firstUser = (await (await page.request.get(origin + "/api/auth/me")).json()).user;
+  await page.getByLabel("Route name", { exact: true }).fill(routeName);
+  await button(page, "Build route").tap();
+  await button(page, "Mark API done").tap();
+  const firstXP = page.locator("#quest-xp").getByText("25 XP", { exact: true });
+  await firstXP.waitFor();
+  const firstProfileId = await page.evaluate(() => localStorage.getItem("switchyard.profile"));
+  assert.ok(firstProfileId);
+  const seededIds = [firstProfileId];
+  for (const name of ["Duplicate routes", "Duplicate routes", undefined]) {
+    const profile = await page.request.post(origin + "/api/profiles", {
+      headers,
+      data: { name, goal_id: "inventory-api", experience_years: 0, skills: [], added: [], excluded: [] },
+    });
+    assert.ok(profile.ok());
+    seededIds.push((await profile.json()).id);
+  }
+  await button(page, "Saved routes").tap();
+  const picker = page.getByRole("dialog", { name: "Saved routes", exact: true });
+  await button(picker, "Switch to Duplicate routes (1)").waitFor();
+  await button(picker, "Switch to Duplicate routes (2)").waitFor();
+  await button(picker, "Switch to " + first.name).waitFor();
+  const accessibleRoutes = await picker.ariaSnapshot();
+  for (const id of seededIds) assert.ok(!accessibleRoutes.includes(id.slice(0, 8)));
+  await page.keyboard.press("Escape");
+  await picker.waitFor({ state: "hidden" });
+
+  const signaling = [];
+  const sameDeviceTab = await prepare(context);
+  await sameDeviceTab.exposeFunction("recordAccountSignal", (signal) => signaling.push(signal));
+  await sameDeviceTab.addInitScript(() => {
+    window.addEventListener("storage", ({ key, newValue }) => {
+      if (key === "switchyard.account-change") window.recordAccountSignal(newValue);
+    });
+  });
+  await sameDeviceTab.goto(origin);
+  await expectAccount(sameDeviceTab, first);
+  await sameDeviceTab.locator("#quest-xp").getByText("25 XP", { exact: true }).waitFor();
+
+  await startMap(secondDevice, "Frontend Developer", "HTML");
+  await register(secondDevice, second);
+  await expectAccount(secondDevice, second);
+  const secondUser = (await (await secondDevice.request.get(origin + "/api/auth/me")).json()).user;
+  await secondDevice.getByLabel("Route name", { exact: true }).fill(secondRouteName);
+  await button(secondDevice, "Build route").tap();
+  await secondDevice.locator("#route-summary").getByText("Frontend Developer", { exact: true }).waitFor();
+
+  await openSwitchDialog();
+  await accountDialog.getByLabel("Email").fill(second.email);
+  await page.keyboard.press("Escape");
+  await accountDialog.waitFor({ state: "hidden" });
+  await expectAccount(page, first);
+  await expectAccount(sameDeviceTab, first);
+  await firstXP.waitFor();
+  await sameDeviceTab.locator("#quest-xp").getByText("25 XP", { exact: true }).waitFor();
+
+  await openSwitchDialog();
+  await accountDialog.getByLabel("Email").fill(second.email);
+  await accountDialog.getByLabel("Password").fill("incorrect-test-password");
+  await button(accountDialog, "Sign in").tap();
+  await accountDialog.getByText("Email or password is incorrect.", { exact: true }).waitFor();
+  assert.equal((await (await page.request.get(origin + "/api/auth/me")).json()).user.email, first.email);
+  await button(accountDialog, "Close").tap();
+  await expectAccount(page, first);
+  await expectAccount(sameDeviceTab, first);
+  await firstXP.waitFor();
+  await sameDeviceTab.locator("#quest-xp").getByText("25 XP", { exact: true }).waitFor();
+
+  await openSwitchDialog();
+  await login(page, second);
+  for (const tab of [page, sameDeviceTab]) {
+    await expectAccount(tab, second);
+    const saved = tab.locator("#owned-maps");
+    await saved.getByText(secondRouteName, { exact: true }).waitFor();
+    assert.equal(await saved.getByText(routeName, { exact: true }).count(), 0);
+    assert.equal(await tab.getByText(first.name, { exact: true }).count(), 0);
+    assert.equal(await tab.locator("#quest-detail").textContent(), "");
+  }
+  assert.equal(signaling.length, 1);
+  const events = JSON.stringify(signaling);
+  for (const account of [firstUser, secondUser]) {
+    assert.ok(!events.includes(account.id));
+    assert.ok(!events.includes(account.email));
+    assert.ok(!events.includes(account.name));
+  }
+  const blocked = await sameDeviceTab.request.get(origin + "/api/profiles/" + firstProfileId);
+  assert.ok([403, 404].includes(blocked.status()));
+  const staleRead = await sameDeviceTab.request.get(origin + "/api/profiles", {
+    headers: { "X-Switchyard-Account": firstUser.id },
+  });
+  assert.equal(staleRead.status(), 409);
+  assert.equal((await staleRead.json()).code, "account_changed");
+  await checkAccessibility(page);
+
+  await openSwitchDialog();
+  await login(page, first);
+  await expectAccount(sameDeviceTab, first);
+  const saved = page.locator("#owned-maps");
+  await saved.getByText("Duplicate routes (2)", { exact: true }).waitFor();
+  const accessibleMaps = await saved.ariaSnapshot();
+  for (const id of seededIds) assert.ok(!accessibleMaps.includes(id.slice(0, 8)));
+  const restored = page.locator("#owned-maps li").filter({ hasText: routeName });
+  await button(restored, "Open " + inventory).tap();
+  await firstXP.waitFor();
+  assert.equal(await page.locator("#owned-maps").getByText(secondRouteName, { exact: true }).count(), 0);
+  assert.equal((await (await secondDevice.request.get(origin + "/api/auth/me")).json()).user.email, second.email);
+  assert.deepEqual(errors, []);
 });

@@ -58,7 +58,7 @@ function button(page, name) {
 }
 
 async function openPicker(page) {
-  const opener = button(page, "Switch developer");
+  const opener = button(page, "Saved profiles");
   await page.locator("#open-developer-picker:enabled").waitFor();
   await opener.focus();
   await opener.press("Enter");
@@ -228,4 +228,23 @@ test("retrying the journal after a read failure leaves the saved profile intact"
   await savedDeveloper.waitFor();
   assert.equal(await savedDeveloper.count(), 1);
   assert.deepEqual(errors, []);
+});
+
+test("the offline picker distinguishes duplicate and unnamed profiles without showing IDs", async (t) => {
+  const { page, url } = await startBrowserJourney(t);
+  const ids = [];
+  for (const name of ["Learning plan", "Learning plan", undefined]) {
+    const response = await page.request.post(url + "/api/profiles", {
+      data: { name, goal_id: "inventory-api", experience_years: 0, skills: [], added: [], excluded: [] },
+    });
+    assert.ok(response.ok());
+    ids.push((await response.json()).id);
+  }
+  const picker = await openPicker(page);
+  await button(picker, "Switch to Learning plan (1)").waitFor();
+  await button(picker, "Switch to Learning plan (2)").waitFor();
+  await button(picker, "Switch to Unnamed profile").waitFor();
+  const accessibleProfiles = await picker.ariaSnapshot();
+  for (const id of ids) assert.ok(!accessibleProfiles.includes(id.slice(0, 8)));
+  assert.equal(await button(page, "Switch developer").count(), 0);
 });
