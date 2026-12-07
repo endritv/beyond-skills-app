@@ -255,3 +255,197 @@ async fn hosted_learning_is_graded_persisted_and_account_scoped() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn personal_credential_survives_a_new_session_and_stays_private() {
+    let Ok(database) = std::env::var("TEST_DATABASE_URL") else {
+        eprintln!("TEST_DATABASE_URL is unset; skipping personal credential exercise");
+        return;
+    };
+    let pool = PgPool::connect(&database).await.unwrap();
+    let coach = || Coach::new("http://127.0.0.1:1", "test".into(), Duration::from_secs(1));
+    let app = hosted_app(pool.clone(), coach(), ORIGIN.into())
+        .await
+        .unwrap();
+    let (owner_id, owner) = register(&app).await;
+    let (other_id, other) = register(&app).await;
+    let me = send(&app, "GET", "/api/auth/me", Some(&owner), Value::Null)
+        .await
+        .2;
+    let email = me["user"]["email"].as_str().unwrap();
+    let make_track = |url| {
+        json!({
+            "name": "  Personal test credential  ",
+            "issuer": "  Test issuer  ",
+            "url": url
+        })
+    };
+
+    for invalid in [
+        "http://certificate.example/award",
+        "javascript:alert(1)",
+        "data:text/html,credential",
+        "//certificate.example/award",
+        "https://credential.example@other.example/",
+        "https:///certificate.example",
+        "https://localhost/",
+    ] {
+        let bad = send(&app, "POST", CREDENTIALS, Some(&owner), make_track(invalid)).await;
+        assert_eq!(bad.0, StatusCode::BAD_REQUEST, "{invalid}");
+    }
+    let body = make_track("https://certificate.example/award");
+    assert_eq!(
+        send(&app, "POST", CREDENTIALS, None, body.clone()).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let created = send(&app, "POST", CREDENTIALS, Some(&owner), body).await;
+    assert_eq!(created.0, StatusCode::CREATED, "{}", created.2);
+    let track = &created.2["credential"];
+    let id = track["id"].as_str().unwrap();
+    assert!(id.starts_with("personal-"));
+    let path = format!("{CREDENTIALS}/{id}");
+    assert_eq!(track["personal"], true);
+    assert_eq!(track["name"], "Personal test credential");
+    assert_eq!(track["issuer"], "Test issuer");
+    assert_eq!(track["url"], "https://certificate.example/award");
+    assert_eq!(track["milestones"].as_array().unwrap().len(), 3);
+    assert_eq!(track["completed_items"], json!([]));
+    assert_eq!(track["self_reported_earned"], false);
+    for cookie in [None, Some(other.as_str())] {
+        let catalog = send(&app, "GET", CREDENTIALS, cookie, Value::Null).await.2;
+        assert!(
+            catalog["credentials"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|track| track["id"] != id)
+        );
+    }
+    let change = |item_id| json!({ "item_id": item_id, "done": true });
+    assert_eq!(
+        send(&app, "PUT", &path, Some(&other), change("review"))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    for milestone in ["review", "earned"] {
+        assert_eq!(
+            send(&app, "PUT", &path, Some(&owner), change(milestone))
+                .await
+                .0,
+            StatusCode::OK
+        );
+    }
+    let correction = json!({
+        "name": "Corrected credential",
+        "issuer": "Corrected issuer",
+        "url": "https://certificate.example/corrected"
+    });
+    for (method, payload) in [("PATCH", correction.clone()), ("DELETE", Value::Null)] {
+        assert_eq!(
+            send(&app, method, &path, Some(&other), payload.clone())
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            send(&app, method, CKA, Some(&owner), payload).await.0,
+            StatusCode::NOT_FOUND
+        );
+    }
+    assert_eq!(
+        send(
+            &app,
+            "PATCH",
+            &path,
+            Some(&owner),
+            make_track("javascript:alert(1)")
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    let edited = send(&app, "PATCH", &path, Some(&owner), correction).await;
+    assert_eq!(edited.0, StatusCode::OK, "{}", edited.2);
+    assert_eq!(edited.2["credential"]["id"], id);
+    assert_eq!(
+        send(&app, "POST", "/api/auth/logout", Some(&owner), Value::Null)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let restarted = hosted_app(pool.clone(), coach(), ORIGIN.into())
+        .await
+        .unwrap();
+    let login = send(
+        &restarted,
+        "POST",
+        "/api/auth/login",
+        None,
+        json!({ "email": email, "password": "a unique learning test password" }),
+    )
+    .await;
+    assert_eq!(login.0, StatusCode::OK);
+    let catalog = send(
+        &restarted,
+        "GET",
+        CREDENTIALS,
+        login.1.as_deref(),
+        Value::Null,
+    )
+    .await
+    .2;
+    let track = catalog["credentials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|track| track["id"] == id)
+        .unwrap();
+    assert_eq!(track["completed_items"], json!(["review"]));
+    assert_eq!(track["self_reported_earned"], true);
+    assert_eq!(track["name"], "Corrected credential");
+    assert_eq!(track["issuer"], "Corrected issuer");
+    assert_eq!(track["url"], "https://certificate.example/corrected");
+
+    let (removed, late_write) = tokio::join!(
+        send(&restarted, "DELETE", &path, login.1.as_deref(), Value::Null),
+        send(
+            &restarted,
+            "PUT",
+            &path,
+            login.1.as_deref(),
+            change("practice")
+        ),
+    );
+    assert_eq!(removed.0, StatusCode::OK);
+    assert_eq!(removed.2["removed"], true);
+    assert!([StatusCode::OK, StatusCode::NOT_FOUND].contains(&late_write.0));
+    let catalog = send(
+        &restarted,
+        "GET",
+        CREDENTIALS,
+        login.1.as_deref(),
+        Value::Null,
+    )
+    .await
+    .2;
+    let tracks = catalog["credentials"].as_array().unwrap();
+    assert!(tracks.iter().all(|track| track["id"] != id));
+    assert!(tracks.iter().any(|track| track["id"] == "cka"));
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM learning_credential_progress WHERE account_id = $1 AND credential_id = $2",
+    )
+    .bind(owner_id)
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(remaining, 0);
+
+    sqlx::query("DELETE FROM accounts WHERE id IN ($1, $2)")
+        .bind(owner_id)
+        .bind(other_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+}

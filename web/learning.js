@@ -20,9 +20,9 @@ function externalLink(text, url) {
 
 async function fetchLearning(url, options = {}) {
   const headers = { Accept: "application/json" };
+  if (options.method) headers["X-Switchyard-Request"] = "1";
   if (options.body) {
     headers["Content-Type"] = "application/json";
-    headers["X-Switchyard-Request"] = "1";
   }
   const response = await fetch(url, { ...options, headers });
   if (!response.ok) {
@@ -140,11 +140,13 @@ export async function renderSkillLearning(
   }
 }
 
-function trackPanel(track, authenticated, fetchJson) {
+function trackPanel(track, authenticated, fetchJson, onRemoved) {
   const card = element("article");
+  const heading = element("h4", track.name);
   const reading = element("p");
-  reading.append(externalLink("Visit " + track.issuer, track.url));
-  card.append(element("h4", track.name), reading);
+  const link = externalLink("Visit " + track.issuer, track.url);
+  reading.append(link);
+  card.append(heading, reading);
   const checklist = element("fieldset");
   checklist.append(element("legend", "Preparation milestones"));
   const award = element("fieldset");
@@ -207,7 +209,110 @@ function trackPanel(track, authenticated, fetchJson) {
     });
   });
   card.append(checklist, award, feedback);
+  if (track.personal && authenticated) {
+    card.append(
+      personalCredentialForm(fetchJson, (updated) => {
+        heading.textContent = updated.name;
+        link.textContent = "Visit " + updated.issuer;
+        link.href = updated.url;
+        meter.setAttribute("aria-label", updated.name + " preparation");
+      }, track),
+      removeCredentialControl(track, fetchJson, () => {
+        card.remove();
+        onRemoved();
+      }),
+    );
+  }
   return card;
+}
+
+function credentialField(form, title, name, type, maxLength) {
+  const label = element("label", title);
+  const input = element("input");
+  input.name = name;
+  input.type = type;
+  input.maxLength = maxLength;
+  input.required = true;
+  label.append(input);
+  form.append(label);
+  return input;
+}
+
+function personalCredentialForm(fetchJson, onSaved, track = null) {
+  const disclosure = element("details");
+  const summary = element("summary", track ? "Edit credential" : "Add a personal credential");
+  const form = element("form");
+  form.className = "learning-credential-form";
+  const fields = element("fieldset");
+  fields.append(element("legend", "Credential details"));
+  const name = credentialField(fields, "Credential name", "name", "text", 120);
+  const issuer = credentialField(fields, "Issuer", "issuer", "text", 120);
+  const url = credentialField(fields, "HTTPS page", "url", "url", 2048);
+  url.placeholder = "https://";
+  if (track) {
+    name.value = track.name;
+    issuer.value = track.issuer;
+    url.value = track.url;
+  }
+  const button = element("button", "Save credential");
+  button.type = "submit";
+  fields.append(button);
+  const feedback = status("");
+  form.append(fields, feedback);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (fields.disabled) return;
+    fields.disabled = true;
+    feedback.textContent = "Saving credential…";
+    try {
+      const endpoint = "/api/learning/credentials" + (track ? "/" + encodeURIComponent(track.id) : "");
+      const result = await fetchJson(endpoint, {
+        method: track ? "PATCH" : "POST",
+        body: JSON.stringify({
+          name: name.value.trim(),
+          issuer: issuer.value.trim(),
+          url: url.value.trim(),
+        }),
+      });
+      onSaved(result.credential);
+      if (!track) form.reset();
+      feedback.textContent = "Personal credential saved.";
+    } catch (error) {
+      feedback.textContent = error.message;
+    } finally {
+      fields.disabled = false;
+    }
+  });
+  disclosure.append(summary, form);
+  return disclosure;
+}
+
+function removeCredentialControl(track, fetchJson, onRemoved) {
+  const disclosure = element("details");
+  const summary = element("summary", "Remove credential");
+  const warning = element("p", "Removing this credential also removes its preparation and award records.");
+  const confirm = element("button", "Confirm removal");
+  const cancel = element("button", "Cancel");
+  const feedback = status("");
+  confirm.type = cancel.type = "button";
+  confirm.addEventListener("click", async () => {
+    confirm.disabled = cancel.disabled = true;
+    try {
+      await fetchJson("/api/learning/credentials/" + encodeURIComponent(track.id), { method: "DELETE" });
+      onRemoved();
+    } catch (error) {
+      feedback.textContent = error.message;
+    } finally {
+      confirm.disabled = cancel.disabled = false;
+    }
+  });
+  cancel.addEventListener("click", () => {
+    disclosure.open = false;
+    feedback.textContent = "";
+    summary.focus();
+  });
+  disclosure.append(summary, warning, confirm, cancel, feedback);
+  return disclosure;
 }
 
 export async function renderCredentials(
@@ -229,8 +334,36 @@ export async function renderCredentials(
       Number(b.goal_ids.includes(goalId)) - Number(a.goal_ids.includes(goalId)),
     );
     const list = element("div");
-    if (!authenticated) list.append(element("p", "Sign in to save credential progress."));
-    tracks.forEach((track) => list.append(trackPanel(track, authenticated, fetchJson)));
+    if (authenticated) {
+      const personal = element("section");
+      const personalTracks = element("div");
+      const empty = element("p", "No personal credentials saved.");
+      const personalFeedback = status("");
+      const onRemoved = () => {
+        empty.hidden = personalTracks.childElementCount > 0;
+        personalFeedback.textContent = "Personal credential removed.";
+        addForm.querySelector("summary").focus();
+      };
+      const appendPersonal = (track) => {
+        empty.hidden = true;
+        personalTracks.append(trackPanel(track, true, fetchJson, onRemoved));
+      };
+      const addForm = personalCredentialForm(fetchJson, appendPersonal);
+      personal.append(
+        element("h4", "Personal credentials"),
+        addForm,
+        empty,
+        personalFeedback,
+        personalTracks,
+      );
+      tracks.filter((track) => track.personal).forEach(appendPersonal);
+      list.append(personal, element("h4", "Shared issuer tracks"));
+    } else {
+      list.append(element("p", "Sign in to save credential progress."));
+    }
+    tracks.filter((track) => !track.personal).forEach((track) => {
+      list.append(trackPanel(track, authenticated, fetchJson));
+    });
     content.replaceWith(list);
   } catch (error) {
     content.textContent = error.message;

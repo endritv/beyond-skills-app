@@ -28,8 +28,16 @@ pub(crate) fn router(pool: PgPool, auth: Auth) -> Router {
     Router::new()
         .route("/learning/skills/{skill_id}", get(skill))
         .route("/learning/skills/{skill_id}/attempt", post(attempt))
-        .route("/learning/credentials", get(credentials))
-        .route("/learning/credentials/{id}", put(update_credential))
+        .route(
+            "/learning/credentials",
+            get(credentials).post(create_credential),
+        )
+        .route(
+            "/learning/credentials/{id}",
+            put(update_credential)
+                .patch(edit_credential)
+                .delete(remove_credential),
+        )
         .with_state(LearningState { pool, auth })
 }
 
@@ -234,6 +242,7 @@ async fn attempt(
 }
 
 const EARNED: &str = "earned";
+const PERSONAL_PREFIX: &str = "personal-";
 
 #[derive(Deserialize, Serialize)]
 struct Milestone {
@@ -249,6 +258,12 @@ struct Credential {
     url: String,
     goal_ids: Vec<String>,
     milestones: DbJson<Vec<Milestone>>,
+    #[serde(skip_serializing_if = "is_false")]
+    personal: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 #[derive(Serialize)]
@@ -264,9 +279,17 @@ async fn list_credentials(
     user: Option<Uuid>,
 ) -> Result<Vec<CredentialProgress>, LearningError> {
     let credentials = sqlx::query_as::<_, Credential>(
-        "SELECT id, name, issuer, url, goal_ids, milestones
-         FROM learning_credentials ORDER BY sort_order",
+        "SELECT id, name, issuer, url, goal_ids, milestones, personal FROM (
+           SELECT id, name, issuer, url, goal_ids, milestones, FALSE AS personal,
+                  sort_order, NULL::TIMESTAMPTZ AS created_at
+           FROM learning_credentials
+           UNION ALL
+           SELECT 'personal-' || id::TEXT, name, issuer, url, ARRAY[]::TEXT[],
+                  milestones, TRUE, 0, created_at
+           FROM learning_personal_credentials WHERE account_id = $1
+         ) AS tracks ORDER BY personal, sort_order, created_at, id",
     )
+    .bind(user)
     .fetch_all(pool)
     .await?;
     let rows = if let Some(user) = user {
@@ -314,6 +337,162 @@ async fn credentials(
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct CredentialDetails {
+    name: String,
+    issuer: String,
+    url: String,
+}
+
+fn credential_label(value: &str) -> Result<&str, LearningError> {
+    let value = value.trim();
+    if !(1..=120).contains(&value.chars().count()) || value.chars().any(char::is_control) {
+        return Err(LearningError(
+            StatusCode::BAD_REQUEST,
+            "Enter a credential name and issuer of 1 to 120 characters each.",
+        ));
+    }
+    Ok(value)
+}
+
+fn credential_url(value: &str) -> Result<String, LearningError> {
+    let invalid = || {
+        LearningError(
+            StatusCode::BAD_REQUEST,
+            "Enter an external HTTPS page without embedded credentials.",
+        )
+    };
+    let value = value.trim();
+    let (scheme, remainder) = value.split_once("://").ok_or_else(invalid)?;
+    if !scheme.eq_ignore_ascii_case("https")
+        || value.len() > 2048
+        || value.chars().any(char::is_control)
+        || value.contains('\\')
+        || remainder
+            .split(['/', '?', '#'])
+            .next()
+            .is_none_or(|host| host.is_empty() || host.contains('@'))
+    {
+        return Err(invalid());
+    }
+    let parsed = reqwest::Url::parse(value).map_err(|_| invalid())?;
+    let Some(domain) = parsed.domain() else {
+        return Err(invalid());
+    };
+    let domain = domain.trim_end_matches('.');
+    if !domain.contains('.') || domain.ends_with(".localhost") {
+        return Err(invalid());
+    }
+    let url = parsed.to_string();
+    if url.len() > 2048 {
+        return Err(invalid());
+    }
+    Ok(url)
+}
+
+async fn create_credential(
+    State(state): State<LearningState>,
+    user: User,
+    body: Result<Json<CredentialDetails>, JsonRejection>,
+) -> Result<impl IntoResponse, LearningError> {
+    let Json(credential) = body?;
+    let name = credential_label(&credential.name)?;
+    let issuer = credential_label(&credential.issuer)?;
+    let url = credential_url(&credential.url)?;
+    let credential = sqlx::query_as::<_, Credential>(
+        "INSERT INTO learning_personal_credentials (id, account_id, name, issuer, url)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING 'personal-' || id::TEXT AS id, name, issuer, url,
+                   ARRAY[]::TEXT[] AS goal_ids, milestones, TRUE AS personal",
+    )
+    .bind(Uuid::new_v4())
+    .bind(user.id)
+    .bind(name)
+    .bind(issuer)
+    .bind(url)
+    .fetch_one(&state.pool)
+    .await?;
+    let progress = CredentialProgress {
+        credential,
+        completed_items: Vec::new(),
+        self_reported_earned: false,
+    };
+    Ok((
+        StatusCode::CREATED,
+        private(json!({ "credential": progress })),
+    ))
+}
+
+fn missing_credential() -> LearningError {
+    LearningError(StatusCode::NOT_FOUND, "No credential track has that ID.")
+}
+
+fn personal_credential_id(path: &str) -> Result<Uuid, LearningError> {
+    let raw = path
+        .strip_prefix(PERSONAL_PREFIX)
+        .ok_or_else(missing_credential)?;
+    Uuid::parse_str(raw)
+        .ok()
+        .filter(|uuid| uuid.to_string() == raw)
+        .ok_or_else(missing_credential)
+}
+
+async fn edit_credential(
+    State(state): State<LearningState>,
+    user: User,
+    Path(id): Path<String>,
+    body: Result<Json<CredentialDetails>, JsonRejection>,
+) -> Result<Response, LearningError> {
+    let personal_id = personal_credential_id(&id)?;
+    let Json(credential) = body?;
+    let name = credential_label(&credential.name)?;
+    let issuer = credential_label(&credential.issuer)?;
+    let url = credential_url(&credential.url)?;
+    let updated = sqlx::query_as::<_, Credential>(
+        "UPDATE learning_personal_credentials SET name = $3, issuer = $4, url = $5
+         WHERE id = $1 AND account_id = $2
+         RETURNING 'personal-' || id::TEXT AS id, name, issuer, url,
+                   ARRAY[]::TEXT[] AS goal_ids, milestones, TRUE AS personal",
+    )
+    .bind(personal_id)
+    .bind(user.id)
+    .bind(name)
+    .bind(issuer)
+    .bind(url)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(missing_credential)?;
+    Ok(private(json!({ "credential": updated })))
+}
+
+async fn remove_credential(
+    State(state): State<LearningState>,
+    user: User,
+    Path(id): Path<String>,
+) -> Result<Response, LearningError> {
+    let personal_id = personal_credential_id(&id)?;
+    let mut transaction = state.pool.begin().await?;
+    let result =
+        sqlx::query("DELETE FROM learning_personal_credentials WHERE id = $1 AND account_id = $2")
+            .bind(personal_id)
+            .bind(user.id)
+            .execute(&mut *transaction)
+            .await?;
+    if result.rows_affected() == 0 {
+        return Err(missing_credential());
+    }
+    sqlx::query(
+        "DELETE FROM learning_credential_progress WHERE account_id = $1 AND credential_id = $2",
+    )
+    .bind(user.id)
+    .bind(id)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(private(json!({ "removed": true })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct CredentialUpdate {
     item_id: String,
     done: bool,
@@ -325,16 +504,25 @@ async fn update_credential(
     Path(id): Path<String>,
     body: Result<Json<CredentialUpdate>, JsonRejection>,
 ) -> Result<Response, LearningError> {
-    let DbJson(milestones) = sqlx::query_scalar::<_, DbJson<Vec<Milestone>>>(
-        "SELECT milestones FROM learning_credentials WHERE id = $1",
-    )
-    .bind(&id)
-    .fetch_optional(&state.pool)
-    .await?
-    .ok_or(LearningError(
-        StatusCode::NOT_FOUND,
-        "No credential track has that ID.",
-    ))?;
+    let mut transaction = state.pool.begin().await?;
+    let milestones = if id.starts_with(PERSONAL_PREFIX) {
+        sqlx::query_scalar::<_, DbJson<Vec<Milestone>>>(
+            "SELECT milestones FROM learning_personal_credentials
+             WHERE id = $1 AND account_id = $2 FOR UPDATE",
+        )
+        .bind(personal_credential_id(&id)?)
+        .bind(user.id)
+        .fetch_optional(&mut *transaction)
+        .await?
+    } else {
+        sqlx::query_scalar::<_, DbJson<Vec<Milestone>>>(
+            "SELECT milestones FROM learning_credentials WHERE id = $1",
+        )
+        .bind(&id)
+        .fetch_optional(&mut *transaction)
+        .await?
+    };
+    let DbJson(milestones) = milestones.ok_or_else(missing_credential)?;
     let Json(update) = body?;
     if update.item_id != EARNED && !milestones.iter().any(|item| item.id == update.item_id) {
         return Err(LearningError(
@@ -353,8 +541,9 @@ async fn update_credential(
         .bind(user.id)
         .bind(id)
         .bind(update.item_id)
-        .execute(&state.pool)
+        .execute(&mut *transaction)
         .await?;
+    transaction.commit().await?;
     Ok(private(json!({
         "credentials": list_credentials(&state.pool, Some(user.id)).await?
     })))

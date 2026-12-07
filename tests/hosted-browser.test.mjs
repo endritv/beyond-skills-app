@@ -6,7 +6,7 @@ import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import test from "node:test";
-import { chromium } from "playwright";
+import { chromium, request } from "playwright";
 import { checkAccessibility } from "./browser-harness.mjs";
 
 const baseUrl = process.env.SWITCHYARD_TEST_URL;
@@ -55,9 +55,9 @@ async function expectCount(page, expected) {
   await count(page).getByText(new RegExp("^" + expected + " developers? ")).waitFor();
 }
 
-async function startMap(page) {
-  await button(page, "Explore " + inventory).tap();
-  await page.locator("#map-preview").getByText("PostgreSQL", { exact: true }).waitFor();
+async function startMap(page, name = inventory, target = "PostgreSQL") {
+  await button(page, "Explore " + name).tap();
+  await page.locator("#map-preview").getByText(target, { exact: true }).waitFor();
   await button(page, "Save this map").tap();
 }
 
@@ -180,7 +180,9 @@ test("phone visitors explore maps, register, save, and return to their own route
   await learning.getByRole("radio").nth(1).check();
   await button(learning, "Check answer").tap();
   await learning.getByText(/Knowledge check: Passed/).waitFor();
-  const credential = other.locator("#route-credentials article").first();
+  const credentialCards = other.locator("#route-credentials article");
+  const curatedName = await credentialCards.first().getByRole("heading").innerText();
+  const credential = credentialCards.filter({ has: other.getByRole("heading", { name: curatedName, exact: true }) });
   const earned = credential.getByLabel("I received this credential from the issuer");
   const prep = credential.getByRole("progressbar");
   const milestone = credential.getByRole("checkbox").first();
@@ -192,6 +194,43 @@ test("phone visitors explore maps, register, save, and return to their own route
   await earned.check();
   await credential.getByText("Progress saved.", { exact: true }).waitFor();
   assert.equal(await prep.evaluate((element) => element.value), 0);
+  const personalName = "Personal certificate " + run.slice(0, 6);
+  const portfolio = other.locator("#route-credentials");
+  await portfolio.getByText("Add a personal credential", { exact: true }).tap();
+  await portfolio.getByLabel("Credential name").fill(personalName);
+  await portfolio.getByRole("textbox", { name: "Issuer", exact: true }).fill("Example Institute");
+  await portfolio.getByLabel("HTTPS page").fill("https://example.test/credential");
+  await button(portfolio, "Save credential").tap();
+  await portfolio.getByText(personalName, { exact: true }).waitFor();
+  const personalCard = credentialCards.filter({ has: other.getByRole("heading", { name: personalName, exact: true }) });
+  await personalCard.getByLabel("I received this credential from the issuer").check();
+  await personalCard.getByText("Progress saved.", { exact: true }).waitFor();
+  const portfolioDevice = await openPhone();
+  await button(portfolioDevice, "Sign in").tap();
+  await login(portfolioDevice, second);
+  await button(portfolioDevice, "Open Frontend Developer").tap();
+  const remotePersonal = portfolioDevice.locator("#route-credentials article")
+    .filter({ has: portfolioDevice.getByRole("heading", { name: personalName, exact: true }) });
+  await remotePersonal.waitFor();
+  assert.equal(await remotePersonal.getByLabel("I received this credential from the issuer").isChecked(), true);
+  const otherCredentials = await page.request.get(new URL("/api/learning/credentials", origin).href);
+  assert.ok(otherCredentials.ok());
+  assert.equal((await otherCredentials.json()).credentials.some(({ name }) => name === personalName), false);
+  const correctedName = personalName + " corrected";
+  await remotePersonal.getByText("Edit credential", { exact: true }).tap();
+  await remotePersonal.getByLabel("Credential name").fill(correctedName);
+  await button(remotePersonal, "Save credential").tap();
+  const corrected = portfolioDevice.locator("#route-credentials article")
+    .filter({ has: portfolioDevice.getByRole("heading", { name: correctedName, exact: true }) });
+  await corrected.waitFor();
+  assert.equal(await corrected.getByLabel("I received this credential from the issuer").isChecked(), true);
+  await corrected.getByText("Remove credential", { exact: true }).tap();
+  await button(corrected, "Cancel").tap();
+  await corrected.waitFor();
+  await corrected.getByText("Remove credential", { exact: true }).tap();
+  await button(corrected, "Confirm removal").tap();
+  await corrected.waitFor({ state: "detached" });
+  await portfolioDevice.getByText("Personal credential removed.", { exact: true }).waitFor();
   await other.reload();
   await other.locator("#quest-21").tap();
   await learning.getByText(/Knowledge check: Passed/).waitFor();
@@ -209,4 +248,72 @@ test("phone visitors explore maps, register, save, and return to their own route
   await other.getByText("Your session expired. Sign in to continue.", { exact: true }).waitFor();
   assert.equal(await other.locator("#quest-detail").textContent(), "");
   assert.deepEqual(errors, []);
+});
+
+test("map comparison is opt-in, counts accounts once and refreshes after practice", {
+  timeout: 90_000,
+  skip: !databaseUrl && !baseUrl ? "set TEST_DATABASE_URL or SWITCHYARD_TEST_URL for the account edition" : false,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 320, height: 780 }, hasTouch: true, reducedMotion: "reduce" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8_000);
+  const run = randomUUID();
+  const account = { name: "Comparison " + run.slice(0, 6), email: "compare-" + run + "@example.test", password: run };
+  const profile = { goal_id: "frontend-developer", experience_years: 0, added: [], excluded: [] };
+  const endpoint = "/api/maps/frontend-developer/standing";
+  const headers = { Origin: origin, "X-Switchyard-Request": "1" };
+  const enrolled = [];
+  await page.goto(origin);
+  await startMap(page, "Frontend Developer", "HTML");
+  await register(page, account);
+  await button(page, "Build route").tap();
+  const panel = page.locator("#rank-comparison");
+  await panel.getByText(/Off\. Opt in/).waitFor();
+  assert.equal(await panel.locator("#standing-result").count(), 0);
+  await button(panel, "Join map comparison").tap();
+  await button(panel, "Leave map comparison").waitFor();
+  const baseline = (await (await page.request.get(origin + endpoint)).json()).peer_count;
+
+  try {
+    for (const [index, score] of [0, 0, 4, 6, 6].entries()) {
+      const peer = await request.newContext({ baseURL: origin, extraHTTPHeaders: headers });
+      enrolled.push(peer);
+      const registered = await peer.post("/api/auth/register", {
+        data: { ...account, email: "peer-" + index + "-" + run + "@example.test" },
+      });
+      assert.ok(registered.ok());
+      const levels = score === 6 ? [3, 3] : score === 4 ? [2, 2] : [];
+      const skills = levels.map((level, skill) => ({ id: [92, 21][skill], level }));
+      assert.ok((await peer.post("/api/profiles", { data: { ...profile, skills } })).ok());
+      if (index === 4) assert.ok((await peer.post("/api/profiles", { data: { ...profile, skills: [] } })).ok());
+      const optedIn = await peer.put(endpoint, { data: { participating: true } });
+      assert.ok(optedIn.ok());
+    }
+    await button(page, "Mark HTML done").tap();
+    await panel.getByText("Your best on this map: 4 points.", { exact: true }).waitFor();
+    await panel.getByText(baseline + 5 + " other participating accounts.", { exact: true }).waitFor();
+    const joined = await (await page.request.get(origin + endpoint)).json();
+    assert.equal(joined.peer_count, baseline + 5);
+    if (baseline === 0) assert.equal(joined.ahead_percent, 40);
+    await panel.getByText(joined.ahead_percent + "% of other participating accounts have a lower score.", { exact: true }).waitFor();
+    await checkAccessibility(page);
+    await button(panel, "Leave map comparison").tap();
+    await button(panel, "Join map comparison").waitFor();
+    assert.equal(await panel.locator("#standing-result").count(), 0);
+    const left = await (await page.request.get(origin + endpoint)).json();
+    assert.equal(left.participating, false);
+    assert.equal(left.ahead_percent, null);
+  } finally {
+    await page.request.put(origin + endpoint, { headers, data: { participating: false } });
+    await Promise.all(enrolled.map(async (peer) => {
+      try {
+        await peer.put(endpoint, { data: { participating: false } });
+      } finally {
+        await peer.dispose();
+      }
+    }));
+  }
 });
