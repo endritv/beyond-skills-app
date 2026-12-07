@@ -55,3 +55,15 @@
 - **Agent's role** The developer supplied the references. The manager added interaction criteria and brought the same frontend worker back to implement them.
 - **Commits** `f3dc5f6`, `ebc6d4d`.
 - **Looking back** The accessibility check caught station labels that differed from their visible names. We fixed the buttons and checked map navigation, phone layout, reduced motion, and XP after undo.
+
+## D5. Keep a skill record for each local developer
+
+- **When** Day 4
+- **Area** Product and persistence
+- **Context** A learner could resume one browser profile, but could not find another saved developer or see when a skill changed.
+- **Options considered** Add accounts and cloud sync, or name the local SQLite profiles and keep a dated journal beside them.
+- **Choice** The local roster reopens existing profiles. The journal records actual changes in the same transaction as the saved profile. Completions and self-rated proficiency remain separate.
+- **Why** A developer can switch stacks, inspect earlier practice and share a local installation. Anyone with access to that running installation can use the roster.
+- **Agent's role** The developer requested flows before implementation. The manager specified the return visit, migration and undo cases before assigning work.
+- **Commits** See `git log --oneline --grep='Decision: D5'`.
+- **Looking back** Cross-device identity and sharing would need a separate access model.
