@@ -681,6 +681,99 @@ const STANDING: &str = "/api/maps/frontend-developer/standing";
 const CHARACTER: &str = "/api/character";
 
 #[tokio::test]
+async fn hosted_journal_preserves_account_passes_across_destinations() {
+    let Some((administrator, pool, schema)) = isolated_database().await else {
+        return;
+    };
+    let app = router(&pool).await;
+    let owner = authenticate(&app, "register", "journal-owner@example.invalid").await;
+    let other = authenticate(&app, "register", "journal-other@example.invalid").await;
+    let (path, initial) = save_profile(&app, &owner, profile("inventory-api")).await;
+    let (other_path, _) = save_profile(&app, &other, profile("inventory-api")).await;
+    let journal = format!("{path}/journal");
+    assert_eq!(
+        request(&app, Method::GET, &journal, Some(&owner), None)
+            .await
+            .2["passed_checks"],
+        json!([])
+    );
+
+    for (cookie, skill_id, choice, correct) in [
+        (&owner, 430, 1, false),
+        (&owner, 430, 0, true),
+        (&owner, 14, 1, true),
+        (&owner, 21, 1, true),
+        (&owner, 26, 1, false),
+        (&other, 26, 0, true),
+    ] {
+        let (status, _, grade) = request(
+            &app,
+            Method::POST,
+            &format!("/api/learning/skills/{skill_id}/attempt"),
+            Some(cookie),
+            Some(json!({"choice":choice})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(grade["correct"], correct);
+    }
+
+    sqlx::query("UPDATE learning_evidence SET passed_at = CASE WHEN skill_id = 21 THEN TIMESTAMPTZ '2026-12-07 10:30:00.123456+00' ELSE TIMESTAMPTZ '2026-12-07 17:00:00.654321+00' END WHERE account_id = (SELECT id FROM accounts WHERE email = 'journal-owner@example.invalid') AND passed_at IS NOT NULL").execute(&pool).await.unwrap();
+    let expected = json!([
+        {"skill_id":14,"attempts":1,"passed_at":"2026-12-07T17:00:00.654321Z"},
+        {"skill_id":430,"attempts":2,"passed_at":"2026-12-07T17:00:00.654321Z"},
+        {"skill_id":21,"attempts":1,"passed_at":"2026-12-07T10:30:00.123456Z"}
+    ]);
+    let (status, _, before) = request(&app, Method::GET, &journal, Some(&owner), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(before["passed_checks"], expected);
+    assert_eq!(before["version"], initial["version"]);
+    assert_eq!(before["completed_ids"], json!([]));
+
+    assert_eq!(
+        request(&app, Method::GET, &journal, Some(&other), None)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    let other_journal = request(
+        &app,
+        Method::GET,
+        &format!("{other_path}/journal"),
+        Some(&other),
+        None,
+    )
+    .await
+    .2;
+    assert_eq!(other_journal["passed_checks"].as_array().unwrap().len(), 1);
+    assert_eq!(other_journal["passed_checks"][0]["skill_id"], 26);
+
+    let (status, _, updated) = request(
+        &app,
+        Method::PUT,
+        &path,
+        Some(&owner),
+        Some(json!({"version":initial["version"], "profile":profile("go-service")})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert!(
+        updated["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|step| step["id"] != 430)
+    );
+    let reopened = authenticate(&app, "login", "journal-owner@example.invalid").await;
+    let (_, _, after) = request(&app, Method::GET, &journal, Some(&reopened), None).await;
+    assert_eq!(after["passed_checks"], expected);
+    assert_eq!(after["version"], updated["version"]);
+
+    drop(app);
+    close_database(administrator, pool, &schema).await;
+}
+
+#[tokio::test]
 async fn missed_coaching_uses_the_owned_station_and_persisted_unpassed_check() {
     let Some((administrator, pool, schema)) = isolated_database().await else {
         return;

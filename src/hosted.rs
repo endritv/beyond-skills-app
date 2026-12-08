@@ -225,14 +225,28 @@ async fn get_profile(
     Ok(named_snapshot(Snapshot::new(&record, steps), &owner))
 }
 
+#[derive(Serialize)]
+struct HostedJournal {
+    #[serde(flatten)]
+    route: Journal,
+    passed_checks: Vec<PassedCheck>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct PassedCheck {
+    skill_id: i64,
+    attempts: i64,
+    passed_at: String,
+}
+
 async fn get_journal(
     State(state): State<HostedState>,
     owner: User,
     path: ProfilePath,
-) -> Result<Json<Journal>, ApiError> {
+) -> Result<Json<HostedJournal>, ApiError> {
     let id = owned_profile_id(path)?;
     let mut transaction = state.pool.begin().await?;
-    // The profile, activity, and comparison must use the same point-in-time view.
+    // The profile, activity, comparison, and account evidence share one snapshot.
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .execute(&mut *transaction)
         .await?;
@@ -263,12 +277,25 @@ async fn get_journal(
                 RankScore::new(completed.len(), &profile.skills).points()
             }),
     );
+    let passed_checks = sqlx::query_as::<_, PassedCheck>(
+        "SELECT skill_id, attempts,
+                to_char(passed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS passed_at
+         FROM learning_evidence AS evidence
+         WHERE account_id = $1 AND evidence.passed_at IS NOT NULL
+         ORDER BY evidence.passed_at DESC, skill_id ASC",
+    )
+    .bind(owner.id)
+    .fetch_all(&mut *transaction)
+    .await?;
     transaction.commit().await?;
-    Ok(Json(Journal {
-        version: record.version,
-        completed_ids: record.completed,
-        activity,
-        rank,
+    Ok(Json(HostedJournal {
+        route: Journal {
+            version: record.version,
+            completed_ids: record.completed,
+            activity,
+            rank,
+        },
+        passed_checks,
     }))
 }
 
