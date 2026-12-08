@@ -23,7 +23,11 @@ Keep the secret and database backups outside the checkout. Use PostgreSQL tools 
 
 Registration accepts a display name, email and password. Passwords are salted and hashed with Argon2id. Sign-in issues a random session token in an HttpOnly cookie. PostgreSQL stores the token digest and expiry. Sessions expire after seven days. Signing out revokes that browser session, and devices signed in independently retain their own sessions. Same-origin checks and a required request header protect browser writes. Authentication attempts and concurrent password hashes are bounded. [OWASP password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) · [OWASP sessions](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
 
-The account release supports registration, sign-in and sign-out. Email verification, self-service password recovery and MFA are future work. Treat email as a sign-in identifier. Before inviting a public audience, decide how that audience can recover a lost credential and who operates the mail service.
+## Password reset email
+
+Local Compose sends reset messages to [your development inbox](http://127.0.0.1:8125). Use a made-up address, choose **Forgot password** on the sign-in form, then open the newest email addressed to that account. The link lasts an hour. Requesting another link replaces it. After setting a new password, sign in again on each device.
+
+For a public deployment set `SWITCHYARD_ORIGIN` to the public HTTPS origin and `SWITCHYARD_MAIL_FROM` to an address your SMTP provider accepts. Mount the provider’s SMTP connection URL as a secret and point `SWITCHYARD_SMTP_URL_FILE` at its path inside the app container. The file takes precedence over `SWITCHYARD_SMTP_URL`. Use `smtps://` for implicit TLS or `smtp://` with `?tls=required` for STARTTLS. Percent-encode credentials in the URL. Deliver a trial reset to a mailbox you control before inviting learners.
 
 The hosted coach accepts one active request and five admitted requests per rolling minute per account in each application process. An unavailable model still uses one request. A failed authorization check never calls the model.
 

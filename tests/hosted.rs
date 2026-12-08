@@ -79,7 +79,7 @@ async fn switching_accounts_rotates_only_the_current_session_and_rejects_stale_w
             Method::POST,
             "/api/auth/register",
             None,
-            Some(json!({"name": name, "email": email, "password": PASSWORD})),
+            Some(json!({"name": name, "email": email, "password": PASSWORD, "password_confirmation": PASSWORD})),
         )
         .await;
         assert_eq!(status, StatusCode::CREATED);
@@ -325,6 +325,7 @@ async fn authenticate(app: &Router, command: &str, email: &str) -> String {
     let mut body = json!({"email": email, "password": PASSWORD});
     if command == "register" {
         body["name"] = json!("Test developer");
+        body["password_confirmation"] = json!(PASSWORD);
     }
     let (status, headers, response) = request(
         app,

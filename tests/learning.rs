@@ -66,7 +66,8 @@ async fn register(app: &Router) -> (Uuid, String) {
         json!({
             "name": "Learning journey",
             "email": format!("learning-{}@example.com", Uuid::new_v4()),
-            "password": "a unique learning test password"
+            "password": "a unique learning test password",
+            "password_confirmation": "a unique learning test password"
         }),
     )
     .await;

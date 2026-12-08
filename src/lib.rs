@@ -2,6 +2,7 @@ mod auth;
 pub mod coach;
 mod hosted;
 mod learning;
+mod mail;
 pub mod planner;
 mod rank;
 mod store;

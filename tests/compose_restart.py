@@ -5,6 +5,8 @@ import json
 import os
 import secrets
 import subprocess
+import time
+import urllib.error
 import urllib.request
 import uuid
 
@@ -25,10 +27,11 @@ def main():
         with browser.open(call, timeout=15) as response:
             return json.load(response)
 
+    address = f"{uuid.uuid4().hex}@example.test"
+    password = secrets.token_urlsafe(32)
     account = request("/auth/register", "POST", {
         "name": "Restart test",
-        "email": f"{uuid.uuid4().hex}@example.test",
-        "password": secrets.token_urlsafe(32),
+        "email": address, "password": password, "password_confirmation": password,
     })["user"]
     saved = request("/profiles", "POST", {
         "goal_id": "inventory-api", "experience_years": 1,
@@ -48,6 +51,45 @@ def main():
     assert journal["version"] == updated["version"]
     assert saved["next_id"] in journal["completed_ids"]
     print("The session, saved route, completed skill and journal survived both restarts.")
+
+    result = request("/auth/forgot-password", "POST", {"email": address})
+    assert "message" in result
+    inbox = os.environ.get("SWITCHYARD_INBOX_ORIGIN", "http://127.0.0.1:8125")
+
+    def read_mail(path):
+        with urllib.request.urlopen(inbox + "/api/v1/" + path, timeout=5) as response:
+            return json.load(response)
+
+    for _ in range(60):
+        messages = read_mail("messages")["messages"]
+        matches = [m for m in messages if any(to["Address"] == address for to in m["To"])]
+        if matches:
+            break
+        time.sleep(0.5)
+    assert matches, "The development inbox did not receive the password reset email."
+    message = read_mail("message/" + matches[0]["ID"])
+    prefix = origin + "/#reset-password="
+    link = next(line.strip() for line in message["Text"].splitlines() if line.strip().startswith(prefix))
+    replacement = secrets.token_urlsafe(32)
+    payload = {"token": link[len(prefix):], "password": replacement, "password_confirmation": replacement}
+    old_browser = browser
+    browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    request("/auth/reset-password", "POST", payload)
+    browser = old_browser
+    assert request("/auth/me")["user"] is None
+    for endpoint, data, status in [
+        ("/auth/reset-password", payload, 422),
+        ("/auth/login", {"email": address, "password": password}, 401),
+    ]:
+        try:
+            request(endpoint, "POST", data)
+        except urllib.error.HTTPError as error:
+            assert error.code == status
+        else:
+            raise AssertionError("Expected obsolete credentials to be rejected")
+    assert request("/auth/login", "POST", {"email": address, "password": replacement})["user"]["id"] == account["id"]
+    assert request(path) == updated
+    print("Delivered email reset the password, revoked the old session and preserved the route.")
 
 
 if __name__ == "__main__":
