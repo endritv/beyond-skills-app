@@ -72,6 +72,14 @@ With motion enabled, a visitor can see cinders rise above the engine and loose p
 
 ## Returning to practice
 
+### Practice the latest misconception
+
+On an unresolved knowledge check, **Get practice for this check** uses the signed-in learner’s latest wrong choice for that skill. Each of the 48 seeded wrong choices has a distinct exercise and observable success check. Supply that exercise and check to the model and serve them directly when the model is unavailable. Keep answer keys, other choices and account identifiers out of the prompt. An older miss without choice evidence still gets station practice. A pass ends eligibility. The existing coach HTTP contract and source labels apply. Asking for practice must preserve attempts, XP and route version. On a phone, miss Inventory API’s API check with “The request method”, ask for practice, then repeat with “The response Content-Type header” and compare the two tasks with Ollama offline.
+
+### Preview an edit to a saved route
+
+In the starting-point editor, **Preview changes** shows which stations enter or leave, which completed work remains or returns, and the remaining minutes before and after. The saved route stays visible until **Rebuild route** succeeds. Both editions expose read-only `POST /api/profiles/{id}/preview` with the same `{version,profile}` body and proposed snapshot shape as a successful profile update, retaining the saved version. Use the same Rust planner and stored completed skills as save. Invalid drafts return 400, a stale version returns 409, and unavailable or unowned routes return 404. Hosted access requires a session. Previewing creates no activity, XP or revision. Editing the draft invalidates any previous preview, including an in-flight response. Cancel, failed preview and failed save leave stored progress intact. On a phone, finish API, rate SQL Familiar, preview and cancel, then repeat and save. Verify PostgreSQL and the completed API station remain, SQL drops out, and the saved route matches the preview.
+
 The last deliberate navigation wins. A delayed saved-route read may change the screen or remembered route only while its account and navigation are current. On a phone, a saved route offers **Continue practice** in the first viewport. It opens and focuses the first unfinished exercise even if the learner inspected a later station. A finished route offers review.
 
 After a missed knowledge check, the hosted client can request `POST /api/profiles/{id}/coach?skill_id={station}`. The signed-in owner must have that station on the route and an unresolved miss for its check. An unavailable route or station returns 404. A check without an unresolved miss returns 409. Success returns the existing exercise, check and source fields. Model failure returns a lesson-based exercise. Asking for help leaves attempts, self-ratings, practice and XP unchanged. Omitting the query keeps the next-station coach.

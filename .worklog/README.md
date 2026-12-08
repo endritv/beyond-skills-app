@@ -129,38 +129,32 @@
 ## D12. Give each account a character
 
 - **Choice** Offer four character classes with two portraits each. Use the best saved route to dress the character at its current rank.
-- **Why** A developer can recognize their character across maps and devices. The same completed skill on two maps cannot earn extra character points.
-- **Commits** `git log --grep='Decision: D12'`
+- **Why** A developer can recognize their character across maps and devices. The same completed skill on two maps cannot earn extra character points. Commits appear under `Decision: D12`.
 
 ## D13. Keep character identity through promotions
 
 - **Choice** Keep the starting face and hair when the uniform changes. Give each rank its own setting and frame.
-- **Why** A promotion should be recognizable as the same developer earning better gear. A distinct frame shape also helps distinguish ranks at header size.
-- **Commits** `git log --grep='Decision: D13'`
+- **Why** A promotion should be recognizable as the same developer earning better gear. A distinct frame shape also helps distinguish ranks at header size. Commits appear under `Decision: D13`.
 
 ## D14. Preview and recover a character choice
 
 - **Choice** Preview before saving. Keep the map and selected portrait through a failed request, and refresh the portrait in other tabs after a successful save.
-- **Why** A learner can check the character before committing and recover from an interruption without starting a route again.
-- **Commits** `git log --grep='Decision: D14'`
+- **Why** A learner can check the character before committing and recover from an interruption without starting a route again. Commits appear under `Decision: D14`.
 
 ## D15. Prioritize the next practice session
 
 - **Choice** Propose the route restoration fix and a visible next exercise before expanding the catalog. Pilot the coach on a missed check and verify both model and fallback exercises.
-- **Why** The review reproduced an outdated route response replacing a newer selection. The mobile walkthrough required over a screen of scrolling to reach the first practice control. [Evidence and proposed work](../docs/product-review.md)
-- **Commits** `git log --grep='Decision: D15'`
+- **Why** The review reproduced an outdated route response replacing a newer selection. The mobile walkthrough required over a screen of scrolling to reach the first practice control. [Evidence and proposed work](../docs/product-review.md) Commits appear under `Decision: D15`.
 
 ## D16. Resume practice and carry skills between routes
 
 - **Choice** Give the newest navigation priority and put the next exercise at the top of a saved mobile route. Tie follow-up coaching to a recorded missed check. Add six checks on frequently used stations. Let learners choose which starting skills to bring to another route.
-- **Why** A returning learner can resume the right task on a phone, get help on the station they missed, and use an existing self-rating again without duplicating completed practice. [Acceptance criteria](../docs/spec.md#returning-to-practice)
-- **Commits** `git log --grep='Decision: D16'`
+- **Why** A returning learner can resume the right task on a phone, get help on the station they missed, and use an existing self-rating again without duplicating completed practice. [Acceptance criteria](../docs/spec.md#returning-to-practice) Commits appear under `Decision: D16`.
 
 ## D17. Open the map directory and make registration easier to correct
 
 - **Choice** Lead with map discovery and keep sign-in in the header. Check registration fields in the browser and keep password confirmation there. Use a single compressed night-yard illustration, local icons and a few animated pixels.
-- **Why** Visitors can see what they want to learn before signing up. A typing mistake can be fixed in place. A static illustration keeps the scene intact for learners who pause the motion. [Account journey](../docs/hosted-journeys.md#browse-and-save-a-map)
-- **Commits** `git log --grep='Decision: D17'`
+- **Why** Visitors can see what they want to learn before signing up. A typing mistake can be fixed in place. A static illustration keeps the scene intact for learners who pause the motion. [Account journey](../docs/hosted-journeys.md#browse-and-save-a-map) Commits appear under `Decision: D17`.
 
 <details><summary>Night-yard artwork prompt (built-in image generation)</summary>
 
@@ -197,3 +191,9 @@ The [served WebP](../web/images/night-yard.webp) is 960 × 640. The [icon licens
 
 - Excluding a completed station lowered route XP without explaining where that work went. Show which practice remains in the journal and which completions return with a rebuilt route. [Review and acceptance cases](../docs/product-review.md#product-engineering-review-8-december-2026)
 - **Commits** `git log --grep='Decision: D23'`
+
+## D24. Practice the mistaken concept and preview a route edit
+
+- Give each wrong answer a short exercise and success check. Both the model and its offline fallback use the learner’s latest unresolved miss.
+- Preview a draft with the same Rust planner and saved completions as a rebuild. Learners can inspect remaining time and change their minds before saving. [Acceptance cases](../docs/spec.md#practice-the-latest-misconception)
+- **Commits** `git log --grep='Decision: D24'`
