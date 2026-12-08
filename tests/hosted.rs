@@ -1201,6 +1201,10 @@ async fn missed_coaching_uses_the_owned_station_and_persisted_unpassed_check() {
         StatusCode::CONFLICT
     );
 
+    sqlx::query("UPDATE learning_evidence SET last_wrong_choice_key = NULL WHERE skill_id = 430")
+        .execute(&pool)
+        .await
+        .unwrap();
     let (status, _, practice) = request(&app, Method::POST, &missed, Some(&owner), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(practice["source"], "fallback");
@@ -1243,6 +1247,182 @@ async fn missed_coaching_uses_the_owned_station_and_persisted_unpassed_check() {
         without_practice, 0,
         "every published knowledge check has a curated exercise"
     );
+
+    drop(app);
+    close_database(administrator, pool, &schema).await;
+}
+
+#[tokio::test]
+async fn missed_coach_uses_latest_choice_per_account_and_ignores_changed_questions() {
+    let Some((administrator, pool, schema)) = isolated_database().await else {
+        return;
+    };
+    let app = router(&pool).await;
+    let published_choices: (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(p.skill_id), count(DISTINCT p.exercise), count(DISTINCT p.success_check)
+         FROM learning_lessons l
+         CROSS JOIN LATERAL unnest(l.choices) WITH ORDINALITY AS answer(choice_text, position)
+         LEFT JOIN learning_choice_practice p
+           ON p.skill_id = l.skill_id AND p.choice_index = answer.position - 1
+           AND p.question_prompt = l.question_prompt AND p.choice_text = answer.choice_text
+         WHERE l.question_prompt IS NOT NULL AND answer.position - 1 <> l.correct_choice",
+    ).fetch_one(&pool).await.unwrap();
+    assert_eq!(published_choices, (48, 48, 48, 48));
+    let first = authenticate(&app, "register", "first-misconception@example.invalid").await;
+    let other = authenticate(&app, "register", "other-misconception@example.invalid").await;
+    let (path, initial) = save_profile(&app, &first, profile("inventory-api")).await;
+    let (other_path, _) = save_profile(&app, &other, profile("inventory-api")).await;
+    let lesson = "/api/learning/skills/221";
+    let attempt = format!("{lesson}/attempt");
+    let coach = format!("{path}/coach?skill_id=221");
+    let other_coach = format!("{other_path}/coach?skill_id=221");
+
+    for (account, choice) in [(&first, 0), (&other, 0), (&first, 1)] {
+        let (status, _, grade) = request(
+            &app,
+            Method::POST,
+            &attempt,
+            Some(account),
+            Some(json!({"choice": choice})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(grade["correct"], false);
+        assert!(grade.get("last_wrong_choice_key").is_none());
+    }
+
+    let (status, _, content_type) = request(&app, Method::POST, &coach, Some(&first), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(content_type["source"], "fallback");
+    assert!(
+        content_type["exercise"]
+            .as_str()
+            .unwrap()
+            .contains("Content-Type")
+    );
+    assert!(
+        content_type["check"]
+            .as_str()
+            .unwrap()
+            .contains("application/json")
+    );
+    let (status, _, request_method) =
+        request(&app, Method::POST, &other_coach, Some(&other), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(request_method["source"], "fallback");
+    assert!(
+        request_method["exercise"]
+            .as_str()
+            .unwrap()
+            .contains("GET request method")
+    );
+    assert!(
+        request_method["check"]
+            .as_str()
+            .unwrap()
+            .contains("Both requests use GET")
+    );
+    assert_ne!(request_method["check"], content_type["check"]);
+    assert_eq!(
+        request(&app, Method::GET, &path, Some(&first), None)
+            .await
+            .2,
+        initial
+    );
+    let evidence = request(&app, Method::GET, lesson, Some(&first), None)
+        .await
+        .2;
+    assert_eq!(
+        evidence["evidence"],
+        json!({"attempts": 2, "passed": false})
+    );
+
+    let model = Router::new().route(
+        "/api/generate",
+        axum::routing::post(|axum::Json(body): axum::Json<Value>| async move {
+            let prompt = body["prompt"].as_str().unwrap();
+            for private in [
+                "Which part of the response",
+                "The response status code",
+                "example.invalid",
+            ] {
+                assert!(!prompt.contains(private));
+            }
+            let (_, context) = prompt.split_once("\nLearner and step context: ").unwrap();
+            let context: Value = serde_json::from_str(context).unwrap();
+            let practice = &context["check_practice"];
+            axum::Json(json!({"response": json!({
+                "exercise": practice["topic"],
+                "check": practice["reference_success_check"],
+            }).to_string()}))
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let model_server = tokio::spawn(async move { axum::serve(listener, model).await.unwrap() });
+    let modeled_app = hosted_app(
+        pool.clone(),
+        Coach::new(&address, "test".into(), Duration::from_secs(2)),
+        ORIGIN.into(),
+    )
+    .await
+    .unwrap();
+    for (account, url, topic, built_in) in [
+        (
+            &first,
+            &coach,
+            "Content-Type and response status",
+            &content_type,
+        ),
+        (
+            &other,
+            &other_coach,
+            "Request method and response outcome",
+            &request_method,
+        ),
+    ] {
+        let (status, _, advice) =
+            request(&modeled_app, Method::POST, url, Some(account), None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            advice,
+            json!({"source":"model", "exercise":topic, "check":built_in["check"]})
+        );
+    }
+    model_server.abort();
+    drop(modeled_app);
+
+    for (account, choice, correct) in [(&other, 2, true), (&other, 0, false)] {
+        let (status, _, grade) = request(
+            &app,
+            Method::POST,
+            &attempt,
+            Some(account),
+            Some(json!({"choice": choice})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(grade["correct"], correct);
+        assert_eq!(grade["evidence"]["passed"], true);
+    }
+    assert_eq!(
+        request(&app, Method::POST, &other_coach, Some(&other), None)
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+
+    sqlx::query("UPDATE learning_lessons SET question_prompt = question_prompt || ' Updated.' WHERE skill_id = 221")
+        .execute(&pool).await.unwrap();
+    let (status, _, fallback) = request(&app, Method::POST, &coach, Some(&first), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        fallback["exercise"]
+            .as_str()
+            .unwrap()
+            .contains("known SKU and then a missing SKU")
+    );
+    assert_ne!(fallback["exercise"], content_type["exercise"]);
 
     drop(app);
     close_database(administrator, pool, &schema).await;
@@ -1779,6 +1959,106 @@ async fn hosted_map_standings_are_opt_in_and_compare_distinct_accounts() {
         );
     }
 
+    drop(app);
+    close_database(administrator, pool, &schema).await;
+}
+
+#[tokio::test]
+async fn hosted_route_preview_is_owner_scoped_and_matches_save() {
+    let Some((administrator, pool, schema)) = isolated_database().await else {
+        return;
+    };
+    let app = router(&pool).await;
+    let owner = authenticate(&app, "register", "preview-owner@example.invalid").await;
+    let other = authenticate(&app, "register", "preview-other@example.invalid").await;
+    let profile = json!({
+        "goal_id":"inventory-api", "experience_years":0, "skills":[], "added":[], "excluded":[]
+    });
+    let (status, _, created) = request(
+        &app,
+        Method::POST,
+        "/api/profiles",
+        Some(&owner),
+        Some(profile.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let path = format!("/api/profiles/{}", created["id"].as_str().unwrap());
+    let preview = format!("{path}/preview");
+    let journal = format!("{path}/journal");
+    let (status, _, current) = request(
+        &app,
+        Method::PUT,
+        &format!("{path}/progress"),
+        Some(&owner),
+        Some(json!({"version":created["version"],"skill_id":221,"done":true})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let baseline = request(&app, Method::GET, &journal, Some(&owner), None)
+        .await
+        .2;
+    let mut draft = profile;
+    draft["excluded"] = json!([221]);
+    let update = json!({"version":current["version"],"profile":draft});
+    for (cookie, expected) in [
+        (None, StatusCode::UNAUTHORIZED),
+        (Some(other.as_str()), StatusCode::NOT_FOUND),
+    ] {
+        assert_eq!(
+            request(&app, Method::POST, &preview, cookie, Some(update.clone()))
+                .await
+                .0,
+            expected
+        );
+    }
+    let (status, _, mut proposed) = request(
+        &app,
+        Method::POST,
+        &preview,
+        Some(&owner),
+        Some(update.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(proposed["version"], current["version"]);
+    assert_eq!(proposed["profile"]["name"], current["profile"]["name"]);
+    assert!(
+        proposed["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["id"] != 221)
+    );
+    assert_eq!(
+        request(&app, Method::GET, &path, Some(&owner), None)
+            .await
+            .2,
+        current
+    );
+    assert_eq!(
+        request(&app, Method::GET, &journal, Some(&owner), None)
+            .await
+            .2,
+        baseline
+    );
+    let (status, _, saved) =
+        request(&app, Method::PUT, &path, Some(&owner), Some(update.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    proposed["version"] = saved["version"].clone();
+    assert_eq!(proposed, saved);
+    assert_eq!(
+        request(&app, Method::POST, &preview, Some(&owner), Some(update))
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        request(&app, Method::GET, &journal, Some(&owner), None)
+            .await
+            .2["completed_ids"],
+        json!([221])
+    );
     drop(app);
     close_database(administrator, pool, &schema).await;
 }

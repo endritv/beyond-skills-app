@@ -93,6 +93,10 @@ For a signed-in developer, `GET /api/maps/{goal_id}/standing` reads map comparis
 
 ## Acceptance coverage
 
+After a missed check, select **Get practice for this check**. Try two different wrong choices on the same question. Each opens an exercise about the latest choice and tells you how to check the result. When Ollama is unavailable, the heading reads **Built-in practice**. A miss recorded before this feature uses the station exercise until the learner tries the question again.
+
+To try an edit, open **Edit starting point**, change a skill level and select **Preview changes**. Compare the saved and proposed practice time, the affected stations and any completed work. **Cancel edits** discards the draft. **Rebuild route** saves it. The preview and save use the same Rust planner. [Mobile journeys](../tests/hosted-browser.test.mjs)
+
 | Journey | Checks |
 |---|---|
 | First choice and reopening | Phone tests cover all eight portraits, first-choice preview, retry after a failed load or save, and a pending map through registration and reload. They also cover onboarding for a returning account with a saved route. The same journeys exercise keyboard and touch controls, reduced motion and a 320px viewport. [Hosted browser tests](../tests/hosted-browser.test.mjs) |

@@ -9,8 +9,8 @@ The five core rows each count once. A completed row has working behavior, a repe
 | Skill profile | Save skills, proficiency levels, years of experience and a goal. Resume the owned route from another browser. | [Account journey](../tests/hosted-browser.test.mjs) | 100% |
 | Gap analysis | Try different starting ratings on a public map, carry them through signup, add a target and exclude a skill. | [Planner tests](../src/planner.rs), [browser replan](../tests/browser.test.mjs) | 100% |
 | Learning path | Follow prerequisite order. Each station shows its role, exercise and estimated practice time. Your character marks the current stop. | [Planner tests](../src/planner.rs) | 100% |
-| Progress check | Mark a station done, see what comes next, undo, replan and inspect the journal. A competing edit cannot overwrite newer progress. | [Router tests](../tests/router.rs), [PostgreSQL tests](../tests/hosted.rs) | 100% |
-| Agent feature | Request a tailored exercise from Ollama. With the model unavailable, the learner can continue with the built-in exercise. | [Coach tests](../src/coach.rs), [screen recording](demo.mp4) | 100% |
+| Progress check | Mark a station done, see what comes next and preview a route edit. Compare the remaining minutes and completed stations before saving or cancelling. | [Router tests](../tests/router.rs), [mobile journeys](../tests/hosted-browser.test.mjs) | 100% |
+| Agent feature | Request a tailored exercise from Ollama. After a missed quiz question, the coach uses the latest wrong choice. With Ollama offline, the learner gets a written exercise for that choice and an observable result to check. | [Coach tests](../src/coach.rs), [PostgreSQL tests](../tests/hosted.rs) | 100% |
 
 **Core coverage: 5 of 5 (100%).** The recording demonstrates the five capabilities. Automated coverage here means the named acceptance cases passed. It is separate from line coverage.
 

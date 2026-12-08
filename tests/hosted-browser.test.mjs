@@ -1909,8 +1909,8 @@ test("a missed check offers skill-specific fallback practice without changing ro
   const exercise = await response.json();
   if (!baseUrl || exercise.source === "fallback") {
     assert.equal(exercise.source, "fallback");
-    assert.match(exercise.exercise, /PostgreSQL transaction/);
-    assert.equal(exercise.check, "Query the table again after the transaction ends. Its quantity is 5.");
+    assert.match(exercise.exercise, /change one quantity and commit it/i);
+    assert.match(exercise.check, /first transaction remains/);
     await learning.getByText("Built-in practice", { exact: true }).waitFor();
   } else {
     assert.equal(exercise.source, "model");
@@ -1949,13 +1949,31 @@ test("a learner can act on a quiz result and find it again after a replan", {
   await learning.getByText("Pass the check to record it in your skill journal.", { exact: true }).waitFor();
   await page.locator("#quest-detail").getByText(/Finish the exercise, then mark it done to earn \d+ route XP\./).waitFor();
   const hints = [];
+  const drills = [];
   for (const choice of ["The request method", "The response Content-Type header"]) {
     await learning.getByRole("radio", { name: choice, exact: true }).check();
     await grade.tap();
     await learning.getByText(`Knowledge check: Not passed yet (${hints.length + 1} ${hints.length ? "attempts" : "attempt"})`, { exact: true }).waitFor();
     hints.push(await learning.getByText(/^Try again\./).innerText());
+    assert.equal(await learning.getByRole("heading", { name: "Built-in practice" }).count(), 0);
+    const [reply] = await Promise.all([
+      page.waitForResponse(r => r.url().endsWith("/coach?skill_id=221")),
+      button(learning, "Get practice for this check").tap(),
+    ]);
+    assert.ok(reply.ok());
+    const drill = await reply.json();
+    await learning.getByText(drill.exercise, { exact: true }).waitFor();
+    if (!baseUrl || drill.source === "fallback") {
+      assert.equal(drill.source, "fallback");
+      assert.match(drill.exercise, choice === "The request method" ? /same GET request method/ : /Content-Type and status/);
+    }
+    drills.push(drill);
   }
   assert.notEqual(hints[0], hints[1]);
+  if (drills.every(drill => drill.source === "fallback")) {
+    assert.notEqual(drills[0].exercise, drills[1].exercise);
+    assert.notEqual(drills[0].check, drills[1].check);
+  }
   await learning.getByRole("radio", { name: "The response status code", exact: true }).check();
   await grade.press("Enter");
   const complete = button(learning, "Record practice completion");
@@ -2025,6 +2043,86 @@ test("a learner can act on a quiz result and find it again after a replan", {
   await completed.getByText("On this route", { exact: true }).waitFor();
   await completion.waitFor();
   assert.equal(await completion.count(), 1);
+});
+
+test("a phone learner can preview, cancel and save a route edit with prior practice", {
+  timeout: 60_000,
+  skip: !databaseUrl && !baseUrl,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 320, height: 780 }, hasTouch: true, reducedMotion: "reduce" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8_000);
+  await seedCharacterAccount(page.request, origin, "Route editor", "mechanist-female");
+  const route = await saveHostedFixture(page.request, origin, { goal_id: "inventory-api" });
+  const path = origin + "/api/profiles/" + route.id;
+  const read = async (suffix = "") => (await page.request.get(path + suffix)).json();
+  await page.goto(origin);
+  await button(page, "Open " + inventory).tap();
+  await button(page, "Mark API done").tap();
+  await page.locator("#quest-xp").getByText("25 XP", { exact: true }).waitFor();
+  const before = await read();
+  const journal = await read("/journal");
+  const preview = button(page, "Preview changes");
+  const panel = page.locator("#draft-route-preview");
+  const rateSQL = async () => {
+    await button(page, "Edit starting point").tap();
+    await page.getByLabel("Search skills").fill("SQL");
+    await button(page, "I know this · SQL").tap();
+    await page.getByLabel("SQL level", { exact: true }).selectOption("1");
+  };
+  await rateSQL();
+  const held = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  await page.route(path + "/preview", async request => {
+    const response = await request.fetch();
+    held.resolve();
+    await release.promise;
+    await request.fulfill({ response });
+  }, { times: 1 });
+  await preview.tap();
+  await held.promise;
+  await page.getByLabel("SQL level", { exact: true }).selectOption("2");
+  const received = page.waitForResponse(r => r.url() === path + "/preview");
+  release.resolve();
+  await (await received).finished();
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(await panel.isVisible(), false);
+  assert.equal(await page.locator("#draft-preview-status").innerText(), "");
+  await page.getByLabel("SQL level", { exact: true }).selectOption("1");
+  await preview.press("Enter");
+  await panel.getByRole("heading", { name: "Route preview" }).waitFor();
+  assert.match(await panel.innerText(), /Removed\s+SQL/);
+  assert.match(await panel.innerText(), /Completed steps kept\s+API/);
+  assert.equal(await panel.locator("#preview-remaining-before").innerText(), "275 min");
+  assert.equal(await panel.locator("#preview-remaining-after").innerText(), "245 min");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  await checkAccessibility(page);
+  await button(page, "Cancel edits").tap();
+  assert.equal(await panel.isVisible(), false);
+  assert.deepEqual(await read(), before);
+  assert.deepEqual(await read("/journal"), journal);
+
+  await rateSQL();
+  const [reply] = await Promise.all([
+    page.waitForResponse(r => r.url() === path + "/preview"),
+    preview.tap(),
+  ]);
+  const proposal = await reply.json();
+  assert.equal(proposal.version, before.version);
+  assert.ok(proposal.steps.some(s => s.name === "PostgreSQL"));
+  assert.ok(proposal.steps.some(s => s.name === "API" && s.done));
+  const [write] = await Promise.all([
+    page.waitForResponse(r => r.url() === path && r.request().method() === "PUT"),
+    button(page, "Rebuild route").tap(),
+  ]);
+  const saved = await write.json();
+  assert.deepEqual(saved, { ...proposal, version: before.version + 1 });
+  await page.reload();
+  await page.locator("#quest-xp").getByText("25 XP", { exact: true }).waitFor();
+  assert.deepEqual(await read(), saved);
 });
 
 test("registration validates all fields together and submits password confirmation", {
