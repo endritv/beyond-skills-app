@@ -12,6 +12,8 @@ A developer picks a destination, records the skills they bring, and gets an orde
 
 ## HTTP contract
 
+External credentials match the skill IDs in the current practice steps, including completed stations. Each recommendation names the overlapping skills and links to the issuer's credential page. Matches for destination targets and skills the learner explicitly added appear ahead of prerequisite-only matches. Changing starting ratings in a public preview or rebuilding a saved route recalculates the list. An empty route or a route without a reviewed match explains why there are no recommendations. Personal credentials and progress on other tracks stay accessible to their owner separately. The existing credential API adds a `skill_ids` array to each track and keeps its IDs, milestones and previous response fields.
+
 The browser sends JSON requests and remembers the last selected profile ID locally. The account edition authorizes requests with an HttpOnly session cookie and owner-scoped queries. The offline edition uses a trusted loopback roster. See the [account and map contract](hosted-journeys.md).
 
 Signing in through **Switch developer** uses the existing login endpoint and rotates the current browser session after authentication succeeds. Signed-in browser writes identify the account shown on screen so a stale tab cannot save changes under a replacement session. The session cookie establishes ownership. The offline preview exposes its optional account-edition link through `GET /api/account-site` as `{url}`, with null when the operator has configured no destination.

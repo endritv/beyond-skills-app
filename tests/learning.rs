@@ -20,6 +20,15 @@ const ATTEMPT: &str = "/api/learning/skills/21/attempt";
 const CREDENTIALS: &str = "/api/learning/credentials";
 const CKA: &str = "/api/learning/credentials/cka";
 
+fn credential<'a>(catalog: &'a Value, id: &str) -> &'a Value {
+    catalog["credentials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|track| track["id"] == id)
+        .unwrap()
+}
+
 async fn send(
     app: &Router,
     method: &str,
@@ -404,19 +413,42 @@ async fn hosted_learning_is_graded_persisted_and_account_scoped() {
     let first_tracks = send(&app, "GET", CREDENTIALS, Some(&first), Value::Null)
         .await
         .2;
-    assert_eq!(
-        first_tracks["credentials"][0]["completed_items"],
-        json!(["review"])
-    );
-    assert_eq!(first_tracks["credentials"][0]["self_reported_earned"], true);
+    let first_cka = credential(&first_tracks, "cka");
+    assert_eq!(first_cka["completed_items"], json!(["review"]));
+    assert_eq!(first_cka["self_reported_earned"], true);
     let other_tracks = send(&app, "GET", CREDENTIALS, Some(&second), Value::Null)
         .await
         .2;
-    assert_eq!(other_tracks["credentials"][0]["completed_items"], json!([]));
-    assert_eq!(
-        other_tracks["credentials"][0]["self_reported_earned"],
-        false
-    );
+    let public_tracks = send(&app, "GET", CREDENTIALS, None, Value::Null).await.2;
+    assert_eq!(public_tracks, other_tracks);
+    let catalog = send(&app, "GET", "/api/catalog", None, Value::Null).await.2;
+    let skills: BTreeSet<_> = catalog["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|skill| skill["id"].as_i64().unwrap())
+        .collect();
+    let mut track_ids = BTreeSet::new();
+    for track in public_tracks["credentials"].as_array().unwrap() {
+        assert!(track_ids.insert(track["id"].as_str().unwrap().to_owned()));
+        let mut skill_ids = BTreeSet::new();
+        for id in track["skill_ids"].as_array().unwrap() {
+            let id = id.as_i64().unwrap();
+            assert!(skills.contains(&id));
+            assert!(skill_ids.insert(id));
+        }
+        assert_eq!(track["completed_items"], json!([]));
+        assert_eq!(track["self_reported_earned"], false);
+    }
+    let stored_ids: Vec<String> = sqlx::query_scalar("SELECT id FROM learning_credentials")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(track_ids, stored_ids.into_iter().collect());
+    let public_cka = credential(&public_tracks, "cka");
+    assert!(!public_cka["skill_ids"].as_array().unwrap().is_empty());
+    assert_eq!(public_cka["skill_ids"], first_cka["skill_ids"]);
+    assert_eq!(public_cka["milestones"], first_cka["milestones"]);
     let updated = send(
         &app,
         "PUT",
@@ -426,7 +458,11 @@ async fn hosted_learning_is_graded_persisted_and_account_scoped() {
     )
     .await;
     assert_eq!(updated.0, StatusCode::OK);
-    assert_eq!(updated.2["credentials"][0]["self_reported_earned"], false);
+    assert_eq!(credential(&updated.2, "cka")["self_reported_earned"], false);
+    assert_eq!(
+        credential(&updated.2, "cka")["skill_ids"],
+        public_cka["skill_ids"]
+    );
 
     const FIXTURE_SKILL: i64 = 4_000_000_021;
     sqlx::query(
@@ -557,6 +593,7 @@ async fn personal_credential_survives_a_new_session_and_stays_private() {
     assert!(id.starts_with("personal-"));
     let path = format!("{CREDENTIALS}/{id}");
     assert_eq!(track["personal"], true);
+    assert_eq!(track["skill_ids"], json!([]));
     assert_eq!(track["name"], "Personal test credential");
     assert_eq!(track["issuer"], "Test issuer");
     assert_eq!(track["url"], "https://certificate.example/award");
@@ -581,12 +618,9 @@ async fn personal_credential_survives_a_new_session_and_stays_private() {
         StatusCode::NOT_FOUND
     );
     for milestone in ["review", "earned"] {
-        assert_eq!(
-            send(&app, "PUT", &path, Some(&owner), change(milestone))
-                .await
-                .0,
-            StatusCode::OK
-        );
+        let updated = send(&app, "PUT", &path, Some(&owner), change(milestone)).await;
+        assert_eq!(updated.0, StatusCode::OK);
+        assert_eq!(credential(&updated.2, id)["skill_ids"], json!([]));
     }
     let correction = json!({
         "name": "Corrected credential",
@@ -620,6 +654,7 @@ async fn personal_credential_survives_a_new_session_and_stays_private() {
     let edited = send(&app, "PATCH", &path, Some(&owner), correction).await;
     assert_eq!(edited.0, StatusCode::OK, "{}", edited.2);
     assert_eq!(edited.2["credential"]["id"], id);
+    assert_eq!(edited.2["credential"]["skill_ids"], json!([]));
     assert_eq!(
         send(&app, "POST", "/api/auth/logout", Some(&owner), Value::Null)
             .await
@@ -654,6 +689,7 @@ async fn personal_credential_survives_a_new_session_and_stays_private() {
         .find(|track| track["id"] == id)
         .unwrap();
     assert_eq!(track["completed_items"], json!(["review"]));
+    assert_eq!(track["skill_ids"], json!([]));
     assert_eq!(track["self_reported_earned"], true);
     assert_eq!(track["name"], "Corrected credential");
     assert_eq!(track["issuer"], "Corrected issuer");

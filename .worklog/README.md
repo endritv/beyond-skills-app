@@ -105,7 +105,7 @@
 
 - **When** Day 4
 - **Context** Developers asked where to learn a skill, how to check it and how to prepare for a credential.
-- **Choice** Seed role maps and learning content into PostgreSQL. Link to primary material, grade short questions on the server and keep passed checks, self-assessments, completed exercises and self-reported credentials separate.
+- **Choice** Seed role maps and credential-to-skill links in PostgreSQL. Recommend issuer tracks for the actual practice stations and show the matching skills. Keep earlier credential progress in the learner’s portfolio when the route changes.
 - **Why** A learner can show what they practiced and what they answered correctly. Only the issuer can award an external credential. Versioned seeds allow curriculum updates without embedding new roles in handlers.
 - **Commits** `git log --grep='Decision: D9'`
 

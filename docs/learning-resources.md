@@ -65,6 +65,14 @@ Track preparation milestones in Switchyard. Record an award only after receiving
 
 - CNCF and The Linux Foundation. [Certified Kubernetes Administrator](https://www.cncf.io/training/certification/cka/)
 - Microsoft. [Microsoft Certified: Azure Fundamentals](https://learn.microsoft.com/en-us/credentials/certifications/azure-fundamentals/)
+- Python Institute for Python and Data Analytics. [PCEP](https://pythoninstitute.org/pcep) and [PCED](https://pythoninstitute.org/pced)
+- HackerRank skills assessments. [SQL](https://www.hackerrank.com/skills-verification/sql_basic), [JavaScript](https://www.hackerrank.com/skills-verification/javascript_basic), [React](https://www.hackerrank.com/skills-verification/react_basic), [Java](https://www.hackerrank.com/skills-verification/java_basic), [Go](https://www.hackerrank.com/skills-verification/golang_basic) and [C#](https://www.hackerrank.com/skills-verification/c_sharp_basic)
+- GitHub. [GitHub Actions](https://learn.microsoft.com/en-us/credentials/certifications/github-actions/)
+- HashiCorp. [Terraform Associate](https://developer.hashicorp.com/certifications/terraform-associate)
+- Zend. [Zend Certified PHP Engineer](https://www.zend.com/training/php-certification-exam)
+- Google Developer Program pathway badges. [Build Apps with Flutter](https://developers.google.com/profile/badges/playlists/intro-to-flutter) and [Kotlin Fundamentals](https://developers.google.com/profile/badges/playlists/android/android-basics-compose-unit-2-pathway-1)
+
+Each recommendation names a skill on the current route. PCEP matches Python, CKA matches Kubernetes and Azure Fundamentals matches Azure. The Flutter and Kotlin awards are pathway badges. An operator who adds a shared credential can set its `skill_ids` to the catalog IDs covered by the issuer. A personal credential stays in its owner’s portfolio.
 
 Signed-in learners can add a personal credential using its name, issuer and external HTTPS page. Personal tracks and progress are visible only to their owner across sessions. Switchyard saves the page as a link. It opens when the learner clicks it and is never fetched by the server. Personal tracks provide three preparation milestones and a separate self-reported award.
 

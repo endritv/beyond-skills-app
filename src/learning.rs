@@ -319,6 +319,7 @@ struct Credential {
     issuer: String,
     url: String,
     goal_ids: Vec<String>,
+    skill_ids: Vec<i64>,
     milestones: DbJson<Vec<Milestone>>,
     #[serde(skip_serializing_if = "is_false")]
     personal: bool,
@@ -341,12 +342,12 @@ async fn list_credentials(
     user: Option<Uuid>,
 ) -> Result<Vec<CredentialProgress>, LearningError> {
     let credentials = sqlx::query_as::<_, Credential>(
-        "SELECT id, name, issuer, url, goal_ids, milestones, personal FROM (
-           SELECT id, name, issuer, url, goal_ids, milestones, FALSE AS personal,
+        "SELECT id, name, issuer, url, goal_ids, skill_ids, milestones, personal FROM (
+           SELECT id, name, issuer, url, goal_ids, skill_ids, milestones, FALSE AS personal,
                   sort_order, NULL::TIMESTAMPTZ AS created_at
            FROM learning_credentials
            UNION ALL
-           SELECT 'personal-' || id::TEXT, name, issuer, url, ARRAY[]::TEXT[],
+           SELECT 'personal-' || id::TEXT, name, issuer, url, ARRAY[]::TEXT[], ARRAY[]::BIGINT[],
                   milestones, TRUE, 0, created_at
            FROM learning_personal_credentials WHERE account_id = $1
          ) AS tracks ORDER BY personal, sort_order, created_at, id",
@@ -464,7 +465,7 @@ async fn create_credential(
         "INSERT INTO learning_personal_credentials (id, account_id, name, issuer, url)
          VALUES ($1, $2, $3, $4, $5)
          RETURNING 'personal-' || id::TEXT AS id, name, issuer, url,
-                   ARRAY[]::TEXT[] AS goal_ids, milestones, TRUE AS personal",
+                   ARRAY[]::TEXT[] AS goal_ids, ARRAY[]::BIGINT[] AS skill_ids, milestones, TRUE AS personal",
     )
     .bind(Uuid::new_v4())
     .bind(user.id)
@@ -513,7 +514,7 @@ async fn edit_credential(
         "UPDATE learning_personal_credentials SET name = $3, issuer = $4, url = $5
          WHERE id = $1 AND account_id = $2
          RETURNING 'personal-' || id::TEXT AS id, name, issuer, url,
-                   ARRAY[]::TEXT[] AS goal_ids, milestones, TRUE AS personal",
+                   ARRAY[]::TEXT[] AS goal_ids, ARRAY[]::BIGINT[] AS skill_ids, milestones, TRUE AS personal",
     )
     .bind(personal_id)
     .bind(user.id)
