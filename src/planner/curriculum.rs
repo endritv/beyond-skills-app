@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Transaction, types::Json};
 
@@ -9,6 +11,19 @@ struct Seed {
     additional_skills: Vec<Skill>,
     goals: Vec<Goal>,
     practices: Vec<Practice>,
+}
+
+#[derive(Deserialize)]
+struct DescriptionRelease {
+    version: i32,
+    goals: BTreeMap<String, String>,
+}
+
+#[derive(Serialize)]
+struct DescriptionUpdate {
+    id: String,
+    previous: String,
+    description: String,
 }
 
 #[derive(Deserialize)]
@@ -43,12 +58,45 @@ impl Seed {
     }
 }
 
+impl DescriptionRelease {
+    fn apply(seed: &mut Seed) -> Result<Vec<DescriptionUpdate>, String> {
+        let release: Self =
+            serde_json::from_str(include_str!("../../seeds/catalog-v2-descriptions.json"))
+                .map_err(|error| format!("Invalid catalog description release: {error}"))?;
+        let mut updates = Vec::new();
+        for (id, description) in release.goals {
+            if description.trim().is_empty() {
+                return Err(format!("Empty description for destination {id}"));
+            }
+            let goal = seed
+                .goals
+                .iter_mut()
+                .find(|goal| goal.id == id)
+                .ok_or_else(|| {
+                    format!("Unknown destination {id} in the catalog description release")
+                })?;
+            let previous = std::mem::replace(&mut goal.description, description);
+            updates.push(DescriptionUpdate {
+                id,
+                previous,
+                description: goal.description.clone(),
+            });
+        }
+        seed.version = release.version;
+        Ok(updates)
+    }
+}
+
 pub(super) fn embedded_catalog() -> Result<CatalogRows, String> {
-    Seed::read()?.into_rows()
+    let mut seed = Seed::read()?;
+    DescriptionRelease::apply(&mut seed)?;
+    seed.into_rows()
 }
 
 pub(super) async fn database_catalog(pool: &PgPool) -> Result<Catalog, String> {
-    let seed = Seed::read()?;
+    let mut seed = Seed::read()?;
+    let base_version = seed.version;
+    let descriptions = DescriptionRelease::apply(&mut seed)?;
     let mut transaction = pool.begin().await.map_err(database_error)?;
     sqlx::query("LOCK TABLE catalog_seed_releases IN EXCLUSIVE MODE")
         .execute(&mut *transaction)
@@ -61,6 +109,11 @@ pub(super) async fn database_catalog(pool: &PgPool) -> Result<Catalog, String> {
             .map_err(database_error)?;
     match installed {
         Some(version) if seed.version == version => {}
+        Some(version) if base_version == version => {
+            upgrade_descriptions(&mut transaction, seed.version, descriptions)
+                .await
+                .map_err(database_error)?;
+        }
         Some(version) => return Err(format!("Unsupported database catalog release {version}")),
         None => {
             let version = seed.version;
@@ -96,6 +149,26 @@ pub(super) async fn database_catalog(pool: &PgPool) -> Result<Catalog, String> {
     let catalog = Catalog::from_rows(rows)?;
     transaction.commit().await.map_err(database_error)?;
     Ok(catalog)
+}
+
+async fn upgrade_descriptions(
+    transaction: &mut Transaction<'_, Postgres>,
+    version: i32,
+    updates: Vec<DescriptionUpdate>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE catalog_goals AS goal SET description = patch.description
+         FROM jsonb_to_recordset($1) AS patch(id text, previous text, description text)
+         WHERE goal.id = patch.id AND goal.description = patch.previous",
+    )
+    .bind(Json(updates))
+    .execute(&mut **transaction)
+    .await?;
+    sqlx::query("INSERT INTO catalog_seed_releases (version) VALUES ($1)")
+        .bind(version)
+        .execute(&mut **transaction)
+        .await?;
+    Ok(())
 }
 
 async fn install(

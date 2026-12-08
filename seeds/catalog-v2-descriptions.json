@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "goals": {
+    "frontend-developer": "Build a searchable product list that works on a phone and with a keyboard. Test the search with Playwright.",
+    "python-data-stack": "Read inventory CSV files, use SQLite to flag low stock and compare trends with NumPy and pandas.",
+    "react-typescript": "Build a searchable React product list with TypeScript. Preview the Vite build and test stock changes with Jest.",
+    "node-express": "Read a stock file with Node.js and build an Express lookup that returns JSON for a known product and an error for a missing one.",
+    "nextjs": "Build a typed React product list and a Next.js page for each SKU, with a clear state for missing products.",
+    "vue": "Build a Vue product filter with a live result count. Use Tailwind for the responsive grid and verify the Vite build.",
+    "python-django": "Create a Django inventory model in SQLite, serve a product as JSON and test what happens when its SKU is missing.",
+    "java-spring": "Build a Spring Boot endpoint that stores stock in PostgreSQL and rejects negative quantities. Test Java inventory reservations.",
+    "php-laravel": "Build a Laravel form that validates stock quantities and saves them to MySQL. Check that a product lookup uses its index.",
+    "go-service": "Build and test a Go inventory endpoint that returns JSON, then run it in Docker and check the health endpoint.",
+    "csharp-dotnet": "Build a C# inventory API backed by SQL Server. Check how it handles missing stock records and rolls back an update.",
+    "flutter-dart": "Parse product data in Dart and build a Flutter list that remembers a favorite after the app restarts.",
+    "kotlin-android": "Build an Android product screen and use Kotlin to restore its search results when the activity is recreated.",
+    "platform-engineer": "Package a service in Docker, run tests in GitHub Actions and verify a Kubernetes rollout. Check that a Terraform plan is repeatable.",
+    "quality-engineer": "Write a product-search test plan, check the API in Postman and verify the browser flow with Playwright. Run tests in GitHub Actions.",
+    "backend-developer": "Build a FastAPI inventory endpoint, store stock in PostgreSQL and use Postman to test known and missing products.",
+    "full-stack-developer": "Build a typed React product filter and an Express lookup, then store product and stock records in PostgreSQL.",
+    "data-analyst": "Clean sales CSV records with pandas, query inventory in SQL and explain which products drove a change in weekly stockouts.",
+    "data-engineer": "Read inventory CSV records and join stock data in PostgreSQL. Check a rolled-back update and a failing CI run.",
+    "test-automation-engineer": "Test a stock adjustment with Jest and a product search with Playwright. Verify that GitHub Actions catches a failing test.",
+    "site-reliability-engineer": "Run a service in Docker, check inventory responses in Postman and verify readiness during a Kubernetes rollout."
+  }
+}

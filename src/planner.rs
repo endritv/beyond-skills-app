@@ -526,6 +526,46 @@ mod tests {
             1
         );
 
+        // Restore v1 descriptions for two destinations and simulate an operator edit on one.
+        sqlx::raw_sql(
+            "DELETE FROM catalog_seed_releases;
+             INSERT INTO catalog_seed_releases (version) VALUES (1);
+             UPDATE catalog_goals SET description =
+                CASE id
+                    WHEN 'frontend-developer' THEN 'Build accessible interfaces and verify key interactions in the browser.'
+                    ELSE 'Our team uses Vue to organize supplier prototypes.'
+                END
+             WHERE id IN ('frontend-developer', 'vue');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let upgraded = Catalog::from_postgres(&pool).await.unwrap();
+        let descriptions: BTreeMap<_, _> = upgraded
+            .goals
+            .iter()
+            .map(|goal| (goal.id.as_str(), goal.description.as_str()))
+            .collect();
+        assert_eq!(
+            descriptions["frontend-developer"],
+            "Build a searchable product list that works on a phone and with a keyboard. Test the search with Playwright."
+        );
+        assert_eq!(
+            descriptions["vue"],
+            "Our team uses Vue to organize supplier prototypes."
+        );
+        let versions = sqlx::query_scalar::<_, i32>(
+            "SELECT version FROM catalog_seed_releases ORDER BY version",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(versions, [1, 2]);
+        assert_eq!(
+            serde_json::to_value(Catalog::from_postgres(&pool).await.unwrap()).unwrap(),
+            serde_json::to_value(&upgraded).unwrap()
+        );
+
         let edited_exercise = "Verify the SQL exercise loaded from PostgreSQL.";
         sqlx::query("UPDATE catalog_practice SET exercise = $1 WHERE skill_id = 92")
             .bind(edited_exercise)

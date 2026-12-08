@@ -63,7 +63,7 @@ When you start another map, open **Reuse my starting skills** and choose one of 
 | Project | Inventory API, Go HTTP Service, Rust Web API |
 | Role | Frontend Developer, Backend Developer, Full-Stack Developer, Data Analyst, Data Engineer, Test Automation Engineer, Quality Engineer, Platform Engineer, Site Reliability Engineer |
 
-Each preview lists the working-level targets. The Rust Web API project includes Rust and Axum, two additions to the starter graph. The versioned [catalog seed](seeds/catalog-v1.json) defines goals, targets and exercises. PostgreSQL stores the installed catalog. [Station materials and credential issuers](docs/learning-resources.md)
+Each preview lists the working-level targets. The Rust Web API project includes Rust and Axum, two additions to the starter graph. The [base catalog](seeds/catalog-v1.json) defines goals, targets and exercises. The [second catalog release](seeds/catalog-v2-descriptions.json) updates the map descriptions. PostgreSQL keeps locally edited descriptions on upgrade. [Station materials and credential issuers](docs/learning-resources.md)
 
 ## Try the local coach
 
