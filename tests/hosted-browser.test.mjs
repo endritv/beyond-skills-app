@@ -106,10 +106,11 @@ async function selectCharacter(page, id) {
 }
 
 async function fillRegistration(page, account) {
-  await page.getByLabel("Display name").fill(account.name);
-  await page.getByLabel("Email").fill(account.email);
-  await page.getByLabel("Password", { exact: true }).fill(account.password);
-  await page.getByLabel("Confirm password", { exact: true }).fill(account.password);
+  const form = page.locator("#account-form");
+  await form.getByLabel("Display name", { exact: true }).fill(account.name);
+  await form.getByLabel("Email", { exact: true }).fill(account.email);
+  await form.getByLabel("Password", { exact: true }).fill(account.password);
+  await form.getByLabel("Confirm password", { exact: true }).fill(account.password);
 }
 
 async function submitRegistration(page, account) {
@@ -124,9 +125,10 @@ async function register(page, account, character = "cartographer-male") {
 }
 
 async function login(page, account) {
-  await page.getByLabel("Email").fill(account.email);
-  await page.getByLabel("Password", { exact: true }).fill(account.password);
-  await button(page.locator("#account-dialog"), "Sign in").tap();
+  const form = page.locator("#account-form");
+  await form.getByLabel("Email", { exact: true }).fill(account.email);
+  await form.getByLabel("Password", { exact: true }).fill(account.password);
+  await button(form, "Sign in").tap();
   await page.locator("#active-developer").getByText(account.name, { exact: true }).waitFor();
 }
 
