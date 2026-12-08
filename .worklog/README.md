@@ -95,7 +95,7 @@
 
 - **When** Day 4
 - **Context** Developers asked to browse maps before registering, see real participation counts and resume private progress on another device.
-- **Choice** Use Axum with PostgreSQL, unique account counts and owner-scoped queries. Use salted Argon2id for passwords and revocable opaque browser sessions. Keep the previous loopback edition available for existing SQLite data.
+- **Choice** Use Axum with PostgreSQL, unique account counts and owner-scoped queries. Use salted Argon2id for passwords and revocable opaque browser sessions. Test sign-in with a hash from the previous release when upgrading Argon2. Keep the loopback edition for existing SQLite data.
 - **Why** A single service can serve the map, authorize each request and revoke a session immediately. The database can commit a progress change and its journal entry together. The challenge demo can still run offline.
 - **Delivery** Four workers own identity, persistence, curriculum and interface. The manager owns integration, containers, security checks and the submission evidence.
 - **Review** The [CTO Advisor](https://github.com/alirezarezvani/claude-skills/tree/main/c-level-advisor/skills/cto-advisor) decision framework informed the comparison. A React rewrite would duplicate the existing, tested map controls. The browser loads separate account and learning modules from the Rust service.

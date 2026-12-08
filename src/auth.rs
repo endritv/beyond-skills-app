@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
+use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use axum::{
     Json, Router,
     extract::{FromRef, FromRequestParts, OptionalFromRequestParts, Request, State},
@@ -13,7 +13,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use rand::{RngCore, rngs::OsRng};
+use rand::{TryRng, rngs::SysRng};
 use reqwest::Url;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -326,7 +326,7 @@ fn charge(window: &Mutex<Attempts>, identity: &str, limit: u16) -> Result<(), Au
 
 fn random_token() -> Result<String, AuthError> {
     let mut bytes = [0u8; 32];
-    OsRng
+    SysRng
         .try_fill_bytes(&mut bytes)
         .map_err(|_| unavailable())?;
     Ok(hex_string(&bytes))
@@ -438,9 +438,8 @@ fn normalize_email(email: &str) -> Option<String> {
 }
 
 fn hash_password(password: &[u8]) -> Result<String, AuthError> {
-    let salt = SaltString::generate(&mut OsRng);
     Argon2::default()
-        .hash_password(password, &salt)
+        .hash_password(password)
         .map(|hash| hash.to_string())
         .map_err(|_| unavailable())
 }
@@ -777,6 +776,14 @@ mod tests {
         );
         assert_eq!(send(&app, "/me", None, Some(second), None).await.2, body);
 
+        // Existing accounts keep the PHC string written by argon2 0.5.3.
+        let legacy_hash = "$argon2id$v=19$m=19456,t=2,p=1$cHVibGljLXRlc3Qtc2FsdA$tB9EnpfvJ+mnEfTo1aqi7886tRIxTddXJPS8WQuoQqA";
+        sqlx::query("UPDATE accounts SET password_hash = $1 WHERE id = $2")
+            .bind(legacy_hash)
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
         let (status, headers, _) =
             send(&app, "/login", Some(credentials), None, Some(origin)).await;
         assert_eq!(status, StatusCode::OK);
