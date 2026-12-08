@@ -112,7 +112,8 @@ test("a playable preview ignores stale ratings and carries the chosen draft thro
   const origin = await startHosted(t);
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 320, height: 780 }, hasTouch: true, reducedMotion: "reduce" });
+  const context = await browser.newContext({ viewport: { width: 320, height: 780 }, hasTouch: true, reducedMotion: "reduce" });
+  const page = await context.newPage();
   page.setDefaultTimeout(8_000);
   const preview = page.locator("#map-preview");
   const stops = preview.locator(".preview-route li");
@@ -376,7 +377,7 @@ test("phone visitors explore maps, register, save, and return to their own route
   await page.getByText("No maps match. Try a different skill or category.", { exact: true }).waitFor();
   await button(page, "Clear map filters").tap();
   await page.getByLabel("Category").selectOption("Project");
-  await page.getByLabel("Find a map").fill("inventory");
+  await page.getByLabel("Find a map").fill("inventory FastAPI");
   await page.locator("#map-results-status").getByText("1 map", { exact: true }).waitFor();
   await startMap(page);
   assert.match(await page.locator("#account-goal-note").innerText(), /Inventory API/);
@@ -1054,17 +1055,18 @@ test("all ranked character renders preserve the starting face and hair with six 
         function compare(x, y, width, height) {
           const a = starting.getImageData(x, y, width, height).data;
           const b = dressed.getImageData(x, y, width, height).data;
-          let sourceOpaque = 0;
-          let sharedOpaque = 0;
-          let same = 0;
+          let visiblePixels = 0;
+          let changedPixels = 0;
+          let changedFabric = 0;
           for (let offset = 0; offset < a.length; offset += 4) {
-            if (a[offset + 3] !== 255) continue;
-            sourceOpaque++;
-            if (b[offset + 3] !== 255) continue;
-            sharedOpaque++;
-            if (a[offset] === b[offset] && a[offset + 1] === b[offset + 1] && a[offset + 2] === b[offset + 2]) same++;
+            const filled = a[offset + 3] >= 240;
+            if (filled) visiblePixels++;
+            if (a[offset] === b[offset] && a[offset + 1] === b[offset + 1] &&
+                a[offset + 2] === b[offset + 2] && a[offset + 3] === b[offset + 3]) continue;
+            changedPixels++;
+            if (filled && b[offset + 3] >= 240) changedFabric++;
           }
-          return { sourceOpaque, sharedOpaque, same };
+          return { visiblePixels, changedPixels, changedFabric };
         }
         const sprite = dressed.getImageData(0, 0, current.width, current.height).data;
         let transparent = 0;
@@ -1080,11 +1082,11 @@ test("all ranked character renders preserve the starting face and hair with six 
       for (const { id, size, identity, uniform, transparent } of comparisons) {
         const detail = tier + " " + id;
         assert.deepEqual(size, [320, 320], detail);
-        for (const { sourceOpaque, same } of identity) {
-          assert.ok(sourceOpaque >= 900, detail + " has enough opaque face or hair samples");
-          assert.equal(same, sourceOpaque, detail + " keeps its starting face and hair");
+        for (const { visiblePixels, changedPixels } of identity) {
+          assert.ok(visiblePixels >= 900, detail + " samples the visible face or hair");
+          assert.equal(changedPixels, 0, detail + " keeps every sampled face and hair pixel");
         }
-        assert.ok(uniform.sharedOpaque - uniform.same > 1_000, detail + " changes clothing below the head");
+        assert.ok(uniform.changedFabric > 1_000, detail + " changes clothing below the head");
         assert.ok(transparent > 5_120, detail + " lets the scene show through");
       }
     }
