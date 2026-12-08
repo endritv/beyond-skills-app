@@ -512,11 +512,12 @@ async function recoverAccountSession() {
 
 function acceptAccount(account, goalId) {
   const pending = goalId && readPendingOnboardingGoal();
+  const skills = pending && pending.goalId === goalId ? pending.skills : [];
   clearHostedAccount(account);
   notifyBrowserChange(accountChangeKey);
   notice();
   refreshRoster();
-  requireCharacterContinuation(goalId, pending?.goalId === goalId ? pending.skills : []);
+  requireCharacterContinuation(goalId, skills);
 }
 
 async function signOut() {
