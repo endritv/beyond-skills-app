@@ -91,12 +91,20 @@ pub(crate) async fn missed_check_practice(
     skill_id: u32,
 ) -> Result<Option<crate::coach::CheckPractice>, sqlx::Error> {
     let practice = sqlx::query_as::<_, (String, String, String)>(
-        "SELECT p.topic, p.exercise, p.success_check
+        "SELECT COALESCE(c.topic, p.topic),
+                COALESCE(c.exercise, p.exercise),
+                COALESCE(c.success_check, p.success_check)
          FROM learning_evidence e
          JOIN learning_lessons l USING (skill_id)
-         JOIN learning_check_practice p USING (skill_id)
+         LEFT JOIN learning_check_practice p USING (skill_id)
+         LEFT JOIN learning_choice_practice c
+           ON c.skill_id = e.skill_id AND c.choice_key = e.last_wrong_choice_key
+           AND c.question_prompt = l.question_prompt
+           AND c.choice_text = l.choices[c.choice_index + 1]
+           AND c.choice_index <> l.correct_choice
          WHERE e.account_id = $1 AND e.skill_id = $2
-         AND e.attempts > 0 AND e.passed_at IS NULL AND l.question_prompt IS NOT NULL",
+         AND e.attempts > 0 AND e.passed_at IS NULL AND l.question_prompt IS NOT NULL
+         AND (c.skill_id IS NOT NULL OR p.skill_id IS NOT NULL)",
     )
     .bind(owner_id)
     .bind(i64::from(skill_id))
@@ -215,6 +223,15 @@ struct AttemptResult {
     evidence: Evidence,
 }
 
+#[derive(sqlx::FromRow)]
+struct GradedQuestion {
+    choice_count: i32,
+    correct_choice: i16,
+    explanation: String,
+    wrong_choice_feedback: Option<Vec<Option<String>>>,
+    choice_key: Option<String>,
+}
+
 async fn attempt(
     State(state): State<LearningState>,
     user: User,
@@ -223,44 +240,59 @@ async fn attempt(
 ) -> Result<Response, LearningError> {
     let id = skill_id(&path)?;
     let Json(answer) = body?;
-    let (choice_count, correct_choice, explanation, wrong_choice_feedback) =
-        sqlx::query_as::<_, (i32, i16, String, Option<Vec<Option<String>>>)>(
-            "SELECT cardinality(choices), correct_choice, explanation, wrong_choice_feedback
-         FROM learning_lessons WHERE skill_id = $1 AND question_prompt IS NOT NULL",
-        )
-        .bind(i64::from(id))
-        .fetch_optional(&state.pool)
-        .await?
-        .ok_or(LearningError(
-            StatusCode::NOT_FOUND,
-            "No knowledge check is available.",
-        ))?;
-    if answer.choice >= choice_count as usize {
+    let choice_index = i16::try_from(answer.choice)
+        .map_err(|_| LearningError(StatusCode::BAD_REQUEST, "Invalid answer choice."))?;
+    let question = sqlx::query_as::<_, GradedQuestion>(
+        "SELECT cardinality(l.choices) AS choice_count, l.correct_choice, l.explanation,
+                    l.wrong_choice_feedback, p.choice_key
+             FROM learning_lessons l
+             LEFT JOIN learning_choice_practice p
+               ON p.skill_id = l.skill_id AND p.choice_index = $2
+               AND p.question_prompt = l.question_prompt
+               AND p.choice_text = l.choices[p.choice_index + 1]
+               AND p.choice_index <> l.correct_choice
+             WHERE l.skill_id = $1 AND l.question_prompt IS NOT NULL",
+    )
+    .bind(i64::from(id))
+    .bind(choice_index)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(LearningError(
+        StatusCode::NOT_FOUND,
+        "No knowledge check is available.",
+    ))?;
+    if answer.choice >= question.choice_count as usize {
         return Err(LearningError(
             StatusCode::BAD_REQUEST,
             "Invalid answer choice.",
         ));
     }
-    let correct = answer.choice == correct_choice as usize;
+    let correct = choice_index == question.correct_choice;
     let feedback = if correct {
-        explanation
+        question.explanation
     } else {
-        wrong_choice_feedback
+        question
+            .wrong_choice_feedback
             .and_then(|choices| choices.into_iter().nth(answer.choice).flatten())
             .filter(|hint| !hint.trim().is_empty())
             .unwrap_or_else(|| "Review the resource and try another answer.".into())
     };
     let evidence = sqlx::query_as::<_, (i64, bool)>(
-        "INSERT INTO learning_evidence (account_id, skill_id, attempts, passed_at)
-         VALUES ($1, $2, 1, CASE WHEN $3 THEN CURRENT_TIMESTAMP END)
+        "INSERT INTO learning_evidence (account_id, skill_id, attempts, passed_at, last_wrong_choice_key)
+         VALUES ($1, $2, 1, CASE WHEN $3 THEN CURRENT_TIMESTAMP END, $4)
          ON CONFLICT (account_id, skill_id) DO UPDATE SET
            attempts = learning_evidence.attempts + 1,
-           passed_at = COALESCE(learning_evidence.passed_at, EXCLUDED.passed_at)
+           passed_at = COALESCE(learning_evidence.passed_at, EXCLUDED.passed_at),
+           last_wrong_choice_key = CASE
+               WHEN learning_evidence.passed_at IS NULL AND EXCLUDED.passed_at IS NULL
+               THEN EXCLUDED.last_wrong_choice_key
+           END
          RETURNING attempts, passed_at IS NOT NULL",
     )
     .bind(user.id)
     .bind(i64::from(id))
     .bind(correct)
+    .bind(question.choice_key)
     .fetch_one(&state.pool)
     .await?
     .into();

@@ -87,12 +87,10 @@ function missedCheckPractice(resource, requestPractice, isCurrent) {
 
   function syncEvidence(evidence) {
     panel.hidden = !evidence?.attempts || evidence.passed;
-    if (panel.hidden) {
-      requestId++;
-      button.disabled = false;
-      feedback.textContent = "";
-      result.replaceChildren();
-    }
+    requestId++;
+    button.disabled = false;
+    feedback.textContent = "";
+    result.replaceChildren();
   }
 
   button.addEventListener("click", async () => {
