@@ -1,102 +1,86 @@
 # Switchyard
 
-Switchyard turns a developer's skills and goal into a playable learning map. Pick a role, project or stack and preview the target skills. Record what you know and your level in each skill. The map explains what to practice next, what to build and how long to budget. You can change destinations and return to earlier work.
+Switchyard builds a learning path from the skills you already have and the work you want to do. If you know Python and want to build an inventory API, your route skips the Python exercise and takes you to API fundamentals. Each station tells you what to practise, how long to budget and how to check your work.
 
-Built with Rust 2024, Axum, Tokio, SQLx and PostgreSQL. One Rust executable serves the browser interface and API. SQLite is available for earlier, offline installations. Node is needed for browser tests.
-
-[Watch the 62-second screen recording](https://raw.githubusercontent.com/endritv/beyond-skills-app/main/docs/demo.mp4)
+Switchyard is built in **Rust** for the Proxify challenge. One executable serves the Axum API and the HTML, CSS and JavaScript interface. Tokio runs the service, SQLx connects it to PostgreSQL, and an optional local Ollama model coaches the learner. Docker Compose starts the account edition. Node.js is used for browser tests.
 
 ![Switchyard’s night train above the learning-map directory](docs/preview.png)
 
+[Watch the 62-second overview](https://raw.githubusercontent.com/endritv/beyond-skills-app/main/docs/demo.mp4) · [Demo walkthrough with live and offline coaching](docs/recording-script.md) · [Proxify requirements and evidence](docs/proxify-checklist.md)
+
 ## Run the account edition
 
-Install Docker with Compose and OpenSSL. From the repository root run:
+From the repository root, with Docker Compose and OpenSSL installed, run
 
-~~~sh
+```sh
 scripts/compose up --build --detach --wait
-~~~
+```
 
-Open [Switchyard’s map directory](http://127.0.0.1:3108) and try **Inventory API**. Under **Try starting skills**, mark SQL as familiar. The SQL stop drops off your route and the estimate falls by 30 minutes. You can explore any map before signing in.
+Open [Switchyard on port 3108](http://127.0.0.1:3108). You can browse all 23 learning maps before registering. The planner and written exercises work immediately. Ollama is optional.
 
-Choose **Use this map** to bring your starting skills through signup. Pick a character, review your ratings, then choose **Build route** to save. You can also start with no rated skills. On your next visit, sign in and open the route from **Your saved maps**. The Compose address works on the host computer. To use a separate phone, open an installation served over HTTPS.
+1. Choose **Browse learning maps**, open **Inventory API**, then **Try starting skills**. Mark SQL as familiar. Its 30-minute station drops off the preview.
+2. Choose **Use this map**, register with a name, email and password, then pick a character. Your selected skills follow you into setup. Review your experience and choose **Build route**.
+3. Open a station for its exercise and learning material. On a phone, **Continue practice** opens the next unfinished exercise. After completing the work, record it and watch the next station become current.
+4. Open **Edit starting point** to try another skill, add a target or exclude a station. **Preview changes** shows the effect on your remaining time and completed work. **Rebuild route** saves the edit. On a return visit, sign in and open the route from **Your saved maps**.
 
-Your character marks the next unfinished station. Completing practice moves them along the track. The eight portraits depict railway workers aged 20–25. At Epic, your character earns a new uniform. Each rank changes the setting and frame, and your character keeps the same face and hair. [See the crew](docs/characters.webp) · [See all six ranks](docs/character-ranks.webp)
+Compose runs PostgreSQL 18 and keeps accounts and progress in a named volume. Stop the stack with `scripts/compose down`. The helper generates the database password outside the repository on first use. For a password reset, choose **Forgot password** and open the message in the [local development inbox](http://127.0.0.1:8125). For HTTPS access from another device, SMTP settings or backups, see the [deployment guide](docs/deployment.md).
 
-Open **View account** to see your portrait, rank points and progress toward your next rank. You can edit your display name and sign-in email there. Changing your email requires your current password. Once you choose a character, you can choose another after 48 hours. Your account shows when the next change is available.
+## How the planner decides
 
-Lost access? Select **Forgot password** on the sign-in form. In local Compose the message arrives in [the development inbox](http://127.0.0.1:8125). [Configure reset email for a deployment](docs/deployment.md#password-reset-email).
+Choose a role such as Frontend Developer, a project such as Inventory API, or a stack such as Python Data Stack. The planner follows each target’s prerequisites in the supplied 100-skill Proxify graph. Prerequisites require familiarity and targets require working proficiency. Skills you already know can satisfy either requirement. The remaining stations appear in prerequisite order with a practice task and a time estimate. [Seeded destinations and exercises](seeds/catalog-v1.json)
 
-Use **Pause scenery** on the landing page or **Pause background motion** in the footer to stop the moving pixels. Switchyard remembers that choice in this browser and also honors your device’s reduced-motion setting. The train artwork and [Pixelarticons](web/icons-LICENSE.txt) ship with the app.
-
-On a shared browser, choose **Switch developer** and sign in with the next developer’s email and password. Their registered name appears in the header and **Saved routes** shows their maps. Cancelling or entering an incorrect password keeps your current account open.
-
-PostgreSQL keeps your data in the named Compose volume. `scripts/compose down` stops the stack and retains that volume. The helper generates a database password on first use under `${XDG_STATE_HOME:-$HOME/.local/state}/switchyard`. Keep this directory with your protected backups. The app runs as a non-root user and reads the password from a mounted secret. [Deployment settings and account security](docs/deployment.md)
-
-## Open a previous offline installation
-
-Install stable Rust and a C build toolchain. Run the following from the directory containing the existing SQLite database, or set `SWITCHYARD_DB` to its path.
-
-~~~sh
-SWITCHYARD_MODE=local cargo run --locked
-~~~
-
-Open [the offline planner](http://127.0.0.1:3000). Anyone on that installation can use **Saved profiles** to return to a local profile. Set `SWITCHYARD_ACCOUNT_ORIGIN` to the account edition’s origin to offer a **Developer accounts** link in the offline header. Existing SQLite profiles remain on the original machine.
+When starting a second map, choose **Reuse my starting skills** to preview which ratings from a saved route apply. You decide which ratings to copy. The new route starts with its own practice record.
 
 ## Read your progress
 
-On a phone, open a saved route and choose **Continue practice** to jump to the next unfinished exercise. Once every station is done, **Review practice** reopens a completed exercise.
+| On screen | What it means |
+| --- | --- |
+| Starting skills | Your ratings of familiar, working or confident. Edit them as your experience changes. |
+| Knowledge checks | A pass stays in your account’s skill journal, including after a route edit removes that station. |
+| Current route XP | Recording practice earns one XP per estimated minute. Undoing completion reverses the award. Removing a completed station updates the route total. Adding it back restores its completion. |
+| External credentials | A recommendation names the station skills it covers and links to the issuer. You can save preparation milestones and record an award you received. Saved progress remains available when the route changes. |
+| Character rank | Your account uses the highest rank score among your saved routes. Completed practice and rated skills contribute. Six ranks run from Common to Mythic. At Epic your character earns a new uniform. [See the ranks](docs/character-ranks.webp) |
+| Map standing | Opt in on a saved map to compare scores. Once five other accounts participate, the percentage shows the share with a lower best score on that map. Each account counts once. |
 
-When you start another map, open **Reuse my starting skills** and choose one of your saved routes. The preview shows which ratings meet the new route’s requirements. Pick the skills to bring over, edit their levels if needed, then choose **Build route**. Each route keeps its own completed practice and XP.
-
-- **Known skills** are your self-assessed levels. Edit your starting point to record that you have become familiar, working or confident in a skill.
-- **Completed skills** are exercises you marked done. The journal includes completions from previous destinations. Undoing an exercise removes it from the current completion record.
-- **Route progress** counts completed stations on the selected route. Each completed station earns one XP per estimated practice minute. Undo reverses the award. XP measures the practice on this route. It does not measure elapsed time.
-- **Recent activity** shows the latest 30 recorded changes, including completions, reopened exercises, skill-level edits and goal changes. Older profiles retain their saved completions. Dates start with changes made after the journal became available.
-- **Knowledge checks** record answers on the server. A passed check stays with the account when the learner changes routes. The skill meter shows their self-rated level separately.
-- **Credential preparation** lets learners visit the issuer, add a private credential, check off milestones and record an award they have already received. Completing preparation never grants an external certificate.
-- **Developer tier** follows you across destinations. A completed skill earns four rank points. Each skill in your profile earns one, two or three more according to its recorded level. Six points unlock Uncommon, 15 Rare, 30 Epic, 50 Legendary and 75 Mythic. Undo and skill edits update your score.
-- **Map standing** lets a signed-in learner join a comparison on a saved map. Five other participating accounts unlock the percentage. If three of five have a lower best score, one ties and one scores higher, the result is 60%. One account counts once, even with several routes. Leaving the comparison removes your score. The offline edition compares only local profiles.
-
-## Choose a destination
-
-| Category | Choices |
-|---|---|
-| Stack | React and TypeScript, Node.js and Express, Next.js, Vue.js, Python and Django, Python Data Stack, Java and Spring Boot, PHP and Laravel, C# and .NET, Flutter and Dart, Kotlin for Android |
-| Project | Inventory API, Go HTTP Service, Rust Web API |
-| Role | Frontend Developer, Backend Developer, Full-Stack Developer, Data Analyst, Data Engineer, Test Automation Engineer, Quality Engineer, Platform Engineer, Site Reliability Engineer |
-
-Each preview lists the working-level targets. The Rust Web API project includes Rust and Axum, two additions to the starter graph. The [base catalog](seeds/catalog-v1.json) defines goals, targets and exercises. The [second catalog release](seeds/catalog-v2-descriptions.json) updates the map descriptions. PostgreSQL keeps locally edited descriptions on upgrade. [Station materials and credential issuers](docs/learning-resources.md)
+**View account** shows your portrait, rank and account details. Changing your sign-in email requires your current password. You can change character 48 hours after your last selection. On a shared browser, **Switch developer** signs into another account and opens that developer’s workspace. [Account and mobile journeys](docs/hosted-journeys.md)
 
 ## Try the local coach
 
-Install and start [Ollama](https://ollama.com/download). If the desktop app isn't running, start `ollama serve` in another terminal. Download the model once.
+Start [Ollama](https://ollama.com/download) on the host computer and download the model once.
 
 ```sh
 ollama pull qwen2.5:3b
 ```
 
-Use **Get coached exercise** on the next unfinished skill. The model receives the goal, known skills and levels, years of experience, and the next exercise. It returns a practice task and an observable check. The interface labels a successful response **Local model exercise**. With Ollama stopped, an invalid response or a 30-second timeout, **Built-in exercise** lets the learner carry on. The core planner runs without a model download or API key.
+Compose connects to `http://host.docker.internal:11434` by default. Set `OLLAMA_HOST` or `OLLAMA_MODEL` when starting Compose if your installation uses another address or model.
 
-In the account edition, a missed knowledge check unlocks **Get practice for this check** at that station. The coach gives you an exercise, an expected result and a link back to the lesson. Each of the 24 checks has a written exercise to use when the model is unavailable. Try the check again when you’re ready.
+Choose **Get coached exercise** on the next unfinished station. A successful response is labeled **Local model exercise**. If Ollama is offline, times out or gives an unusable answer, the station offers a **Built-in exercise**.
 
-| Environment variable | Default | Purpose |
-|---|---|---|
-| `SWITCHYARD_PORT` | `3000` | Loopback HTTP port |
-| `SWITCHYARD_DB` | `switchyard.sqlite3` | SQLite database path |
-| `OLLAMA_HOST` | `http://localhost:11434` | Model server |
-| `OLLAMA_MODEL` | `qwen2.5:3b` | Installed model tag |
+To try coaching on a specific mistake, give a wrong answer on a station quiz and choose **Get practice for this check**. For example, choosing the request method on the API status-code question prompts practice distinguishing what the client asked for from what happened. With Ollama offline, **Built-in practice** still addresses the answer you chose and tells you how to check your work.
 
-## How the planner decides
+## Prepare a local demo
 
-A destination has a short list of target skills. Switchyard starts with the 100-skill Proxify graph, follows the parents of each target, and puts foundations first. A target needs working proficiency. An ancestor needs familiarity unless it is also a target. A learner who already has working SQL can go straight to PostgreSQL on the Inventory API route. Estimates budget time for the exercises.
+With the account edition running on port 3108, create a fictional learner and a saved Inventory API route.
 
-Completions use stable graph IDs. Removing a skill hides it from the route. Adding it back restores its completion. Two tabs that edit the same revision cannot overwrite each other's work. The older tab offers to load the latest route.
+```sh
+python3 scripts/seed_demo.py take-1
+```
 
-Explore a station with a click, tap or the arrow keys. Its detail panel shows the exercise and its prerequisites.
+The script prints the location of a private login file outside the checkout. Reusing the same take keeps its progress. Use a new take name for a fresh rehearsal. The [recording script](docs/recording-script.md) includes the clicks, narration and two-tab setup for showing Ollama online and offline in under three minutes.
 
-In account mode a second device can reopen the same saved map after sign-in. The public directory shows only aggregate participation counts. In offline mode, clearing browser storage forgets the last selection and the SQLite roster keeps its saved profiles.
+## Open a previous offline installation
+
+With stable Rust and a C build toolchain installed, run this from the checkout. Set `SWITCHYARD_DB` to the path of your existing SQLite file if it is outside the current directory.
+
+```sh
+SWITCHYARD_MODE=local cargo run --locked
+```
+
+Open the [offline planner on port 3000](http://127.0.0.1:3000). **Saved profiles** reopens progress stored on that computer. Shared accounts and cross-device progress use the PostgreSQL edition.
 
 ## Run the checks
+
+Install stable Rust and Node.js with npm. Set `TEST_DATABASE_URL` in your shell to a **disposable PostgreSQL database** before running the tests. The hosted tests migrate that database and create fixture accounts. The offline browser suite creates its own temporary SQLite database.
 
 ```sh
 rustup component add rustfmt clippy
@@ -107,17 +91,17 @@ cargo build --locked
 npm ci
 npx playwright install chromium
 npm test
+node --test tests/hosted-browser.test.mjs
 ```
 
-Set `TEST_DATABASE_URL` to a disposable PostgreSQL database to exercise the account edition. Run `node --test tests/hosted-browser.test.mjs` after building the binary. The offline browser suite starts its own server and temporary SQLite database. On a fresh Linux system use `npx playwright install --with-deps chromium`. GitHub Actions runs the same checks on pushes and pull requests.
+On fresh Linux runners, use `npx playwright install --with-deps chromium`. CI also builds the Compose stack, verifies the database role and checks that progress survives a restart. The security workflow scans Git history for secrets and audits both lockfiles. [Verification workflow](.github/workflows/ci.yml) · [Security workflow](.github/workflows/security.yml)
 
 ## Review the submission
 
-- [Proxify requirements and completion evidence](docs/proxify-checklist.md)
-- [Account journeys and delivery plan](docs/hosted-journeys.md)
-- [Acceptance criteria, API contract and architecture](docs/spec.md)
-- [User flows for stack discovery and returning developers](docs/user-flows.md)
-- [Spec-driven delivery plan](docs/build-plan.md)
-- [Engineering decision log](.worklog/README.md)
-- [Project agent instructions](AGENTS.md) and [sanitized Codex sessions](.worklog/sessions/)
-- [Original challenge and submission checklist](docs/challenge.md)
+| Looking for | Where to start |
+| --- | --- |
+| Five required capabilities and evidence | [Proxify checklist](docs/proxify-checklist.md) · [Original brief](docs/challenge.md) |
+| Architecture and acceptance criteria | [Specification](docs/spec.md) · [Build plan](docs/build-plan.md) · [User flows](docs/user-flows.md) |
+| Learning material and credential sources | [Station resources and issuers](docs/learning-resources.md) |
+| Decisions and trade-offs | [Engineering decision log](.worklog/README.md) |
+| How the coding agents worked | [Agent instructions](AGENTS.md) · [Four project and third-party skills](.agents/skills/) · [Sanitized Codex session extracts](.worklog/sessions/) |
