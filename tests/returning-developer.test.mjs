@@ -31,13 +31,14 @@ test("stack previews and saved progress animate according to the motion preferen
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.evaluate(() => {
     window.animatedTargets = new Set();
-    new MutationObserver(() => {
-      for (const animation of document.getAnimations()) {
-        const target = animation.effect?.target;
-        const id = target?.matches(".node-number") ? target.closest(".quest-node")?.id : target?.id;
-        if (id) window.animatedTargets.add(id);
-      }
-    }).observe(document.body, { subtree: true, childList: true });
+    // A busy runner can finish a short animation before a DOM observer samples it.
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args) {
+      const animation = animate.apply(this, args);
+      const id = this.matches(".node-number") ? this.closest(".quest-node")?.id : this.id;
+      if (id) window.animatedTargets.add(id);
+      return animation;
+    };
   });
   await page.getByLabel("Destination").selectOption("rust-web-api");
   await page.waitForFunction(() => window.animatedTargets.has("goal-preview"));
