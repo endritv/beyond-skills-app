@@ -59,8 +59,8 @@ async function expectCount(page, expected) {
 
 async function startMap(page, name = inventory, target = "PostgreSQL") {
   await button(page, "Explore " + name).tap();
-  await page.getByRole("dialog").getByRole("list", { name: "Target skills at working level" }).getByText(target, { exact: true }).waitFor();
-  await button(page, "Save this map").tap();
+  await page.locator("#map-preview .preview-route").getByText(target, { exact: true }).waitFor();
+  await button(page, "Use this map").tap();
 }
 
 async function chooseCharacterRadio(page, id) {
@@ -123,6 +123,13 @@ test("a playable preview ignores stale ratings and carries the chosen draft thro
   const parkResponse = Promise.withResolvers();
   const releaseResponse = Promise.withResolvers();
   const userId = randomUUID();
+  let profileWrites = 0;
+  let credentialReads = 0;
+  page.on("request", (request) => {
+    const pathname = new URL(request.url()).pathname;
+    if (pathname === "/api/profiles" && request.method() === "POST") profileWrites++;
+    if (pathname === "/api/learning/credentials" && request.method() === "GET") credentialReads++;
+  });
   t.after(() => releaseResponse.resolve());
 
   async function explore() {
@@ -136,13 +143,29 @@ test("a playable preview ignores stale ratings and carries the chosen draft thro
 
   await page.goto(origin);
   await explore();
-  const saveBounds = await button(preview, "Save this map").boundingBox();
+  const useMap = button(preview, "Use this map");
+  const saveBounds = await useMap.boundingBox();
   assert.ok(saveBounds && saveBounds.y >= 0 && saveBounds.y + saveBounds.height <= page.viewportSize().height);
+  assert.equal(await useMap.getAttribute("aria-describedby"), "preview-save-note");
+  await preview.getByText("Sign in or create an account to set up your route.", { exact: true }).waitFor();
   const baseline = await stops.allTextContents();
   assert.equal(baseline.length, 7);
   const timeLabel = preview.getByRole("status").filter({ hasText: /min total/ });
   const baselineTime = await timeLabel.textContent();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  const credentials = preview.locator("#preview-credentials");
+  const credentialsSummary = credentials.locator("summary").filter({ hasText: /^External credentials$/ });
+  assert.equal(await credentials.evaluate((element) => element.open), false);
+  assert.equal(credentialReads, 0);
+  assert.equal(await credentials.evaluate((element) => Boolean(
+    document.querySelector(".preview-route").compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING
+  )), true);
+  await credentialsSummary.press("Enter");
+  await credentials.getByText("Sign in to save credential progress.", { exact: true }).waitFor();
+  assert.equal(credentialReads, 1);
+  await credentialsSummary.press("Enter");
+  assert.equal(await credentials.evaluate((element) => element.open), false);
+  await checkAccessibility(page);
   const previewPath = "**/api/maps/inventory-api/preview";
   let heldSqlResponse = false;
   const intercept = async (route) => {
@@ -174,7 +197,7 @@ test("a playable preview ignores stale ratings and carries the chosen draft thro
   assert.equal(await stops.count(), baseline.length - 1);
   assert.notEqual(await timeLabel.textContent(), baselineTime);
   assert.equal(new URL(page.url()).searchParams.has("skills"), false);
-  await button(preview, "Save this map").tap();
+  await useMap.tap();
   await accountForm.waitFor();
   await button(accountForm, "Close").tap();
   await accountForm.waitFor({ state: "hidden" });
@@ -186,12 +209,14 @@ test("a playable preview ignores stale ratings and carries the chosen draft thro
   await explore();
   await knownSql.check();
   await sql.waitFor({ state: "detached" });
-  await button(preview, "Save this map").tap();
+  await useMap.tap();
   await accountForm.waitFor();
+  await accountForm.getByText(/Inventory API stays selected.*before building and saving your route/).waitFor();
   await page.reload();
   await accountForm.waitFor();
   await submitRegistration(page, { name: "Preview learner", email: "preview-" + userId + "@example.test", password: userId });
   await characterPicker(page).waitFor();
+  await characterPicker(page).locator("#character-pending-map").getByText(/Inventory API/).waitFor();
   await page.reload();
   await selectCharacter(page, "archivist-female");
   const sqlLevel = page.getByLabel("SQL level", { exact: true });
@@ -201,14 +226,44 @@ test("a playable preview ignores stale ratings and carries the chosen draft thro
   await page.reload();
   await sqlLevel.waitFor();
   assert.equal(await sqlLevel.inputValue(), "1");
+  await page.getByText(/Build route saves your starting point/).waitFor();
   const profileCreated = page.waitForResponse((response) =>
     response.url() === origin + "/api/profiles" && response.request().method() === "POST");
+  assert.equal(profileWrites, 0);
   await button(page, "Build route").tap();
   const saved = await (await profileCreated).json();
+  assert.equal(profileWrites, 1);
   assert.deepEqual(saved.profile.skills, [{ id: 92, level: 1 }]);
   assert.ok(saved.steps.every((step) => !step.done));
   assert.ok(saved.steps.some((step) => step.id === 14));
   assert.ok(saved.steps.every((step) => step.id !== 92));
+
+  await button(page, "Browse maps").tap();
+  await explore();
+  await preview.getByText("Choose a character if needed, then review your starting skills.", { exact: true }).waitFor();
+  await knownSql.check();
+  await sql.waitFor({ state: "detached" });
+  await useMap.tap();
+  await sqlLevel.waitFor();
+  await button(page, "Start with no rated skills").press("Enter");
+  await sqlLevel.waitFor({ state: "detached" });
+  const skillSearch = page.getByLabel("Search skills");
+  assert.equal(await skillSearch.evaluate((element) => element === document.activeElement), true);
+  await page.reload();
+  await button(page, "Build route").waitFor({ state: "visible" });
+  assert.equal(await sqlLevel.count(), 0);
+  assert.equal(profileWrites, 1);
+  const [emptyRoute] = await Promise.all([
+    page.waitForResponse((response) => response.url() === origin + "/api/profiles" &&
+      response.request().method() === "POST"),
+    button(page, "Build route").press("Enter"),
+  ]);
+  assert.ok(emptyRoute.ok());
+  const withoutRatings = await emptyRoute.json();
+  assert.deepEqual(withoutRatings.profile.skills, []);
+  assert.equal(withoutRatings.profile.goal_id, "inventory-api");
+  assert.ok(withoutRatings.steps.some((step) => step.id === 92 && !step.done));
+  assert.equal(profileWrites, 2);
 });
 
 test("undoing the station that earned Epic restores the same character in Rare gear", {
@@ -354,6 +409,9 @@ test("phone visitors explore maps, register, save, and return to their own route
   const original = returning.locator("#owned-maps li").filter({ hasText: first.name });
   await button(original, "Open " + inventory).tap();
   await returning.locator("#quest-xp").getByText("25 XP", { exact: true }).waitFor();
+  await button(returning, "Continue practice").press("Enter");
+  await returning.waitForFunction(() => document.activeElement.id === "quest-practice-title");
+  await returning.locator("#quest-title").getByText("REST API", { exact: true }).waitFor();
   await button(returning, "Sign out").tap();
   await returning.getByRole("heading", { name: "Learning maps", exact: true }).waitFor();
   assert.equal(await returning.getByText(first.name, { exact: true }).count(), 0);
@@ -851,14 +909,14 @@ test("a returning account with a saved route and no prior portrait completes onb
 
 // Each rectangle is inside the face or hair of that independently decoded 320px starting image.
 const identitySamples = {
-  "cartographer-male": [[133, 112, 48, 36], [88, 92, 24, 17]],
-  "cartographer-female": [[134, 116, 48, 36], [71, 101, 24, 20]],
-  "mechanist-male": [[137, 107, 48, 36], [88, 53, 24, 20]],
-  "mechanist-female": [[146, 116, 44, 36], [83, 63, 24, 18]],
-  "signal-keeper-male": [[120, 110, 48, 34], [76, 108, 20, 17]],
-  "signal-keeper-female": [[127, 106, 46, 34], [70, 110, 26, 18]],
-  "archivist-male": [[137, 104, 44, 34], [95, 64, 24, 18]],
-  "archivist-female": [[139, 103, 46, 35], [83, 77, 22, 18]],
+  "cartographer-male": [[128, 106, 58, 33], [119, 43, 52, 25]],
+  "cartographer-female": [[132, 108, 55, 39], [89, 63, 34, 27]],
+  "mechanist-male": [[129, 108, 57, 40], [114, 47, 45, 24]],
+  "mechanist-female": [[130, 110, 54, 38], [70, 55, 43, 31]],
+  "signal-keeper-male": [[136, 105, 51, 40], [126, 49, 47, 21]],
+  "signal-keeper-female": [[130, 107, 53, 37], [112, 49, 43, 25]],
+  "archivist-male": [[129, 113, 55, 41], [116, 44, 50, 24]],
+  "archivist-female": [[132, 111, 49, 40], [99, 62, 40, 29]],
 };
 
 test("all ranked character renders preserve the starting face and hair with six distinct scenes and silhouettes", {
@@ -904,7 +962,15 @@ test("all ranked character renders preserve the starting face and hair with six 
 
     await page.goto(origin);
     await page.locator("#character-rank").getByText("Account rank: " + tier, { exact: true }).waitFor();
-    await portrait(page, "Cartographer, Male").waitFor();
+    const avatar = portrait(page, "Cartographer, Male");
+    await avatar.waitFor();
+    const marker = page.locator("#route-content .route-character");
+    const open = button(page.locator("#owned-maps"), "Open " + inventory);
+    await marker.or(open).filter({ visible: true }).first().waitFor();
+    if (await open.isVisible()) await open.press("Enter");
+    await marker.waitFor();
+    assert.equal(await marker.getAttribute("data-character"), "Cartographer, Male");
+    assert.equal(await marker.getAttribute("src"), await avatar.getAttribute("src"));
     await button(page, "Change character").tap();
     const picker = characterPicker(page);
     await picker.locator("#character-selection-tier").getByText("Account rank: " + tier, { exact: true }).waitFor();
@@ -1015,7 +1081,7 @@ test("all ranked character renders preserve the starting face and hair with six 
         const detail = tier + " " + id;
         assert.deepEqual(size, [320, 320], detail);
         for (const { sourceOpaque, same } of identity) {
-          assert.ok(sourceOpaque >= 200, detail + " has enough opaque face or hair samples");
+          assert.ok(sourceOpaque >= 900, detail + " has enough opaque face or hair samples");
           assert.equal(same, sourceOpaque, detail + " keeps its starting face and hair");
         }
         assert.ok(uniform.sharedOpaque - uniform.same > 1_000, detail + " changes clothing below the head");
@@ -1688,6 +1754,8 @@ test("a learner can act on a quiz result and find it again after a replan", {
   await button(page, "Open " + inventory).tap();
   const learning = page.locator("#quest-detail .learning-panel");
   const grade = button(learning, "Check answer");
+  await learning.getByText("Pass the check to record it in your skill journal.", { exact: true }).waitFor();
+  await page.locator("#quest-detail").getByText(/Finish the exercise, then mark it done to earn \d+ route XP\./).waitFor();
   const hints = [];
   for (const choice of ["The request method", "The response Content-Type header"]) {
     await learning.getByRole("radio", { name: choice, exact: true }).check();
@@ -1700,6 +1768,7 @@ test("a learner can act on a quiz result and find it again after a replan", {
   await grade.press("Enter");
   const complete = button(learning, "Record practice completion");
   await complete.waitFor();
+  await learning.getByText(/Check passed and recorded in your skill journal.*when you finish the exercise/).waitFor();
   assert.equal(await page.locator("#quest-xp").innerText(), "0 XP");
   await page.locator("#journal summary").click();
   const passed = page.locator("#journal-passed-checks");
@@ -2052,7 +2121,7 @@ test("directory search and public previews survive browser history and reload", 
   await directPreview.waitFor();
   await direct.reload();
   await directPreview.waitFor();
-  await button(directPreview, "Save this map").click();
+  await button(directPreview, "Use this map").click();
   await direct.locator("#account-goal-note").getByText(/Frontend Developer/).waitFor();
   assert.equal(new URL(direct.url()).searchParams.has("map"), false);
 
@@ -2082,7 +2151,7 @@ test("directory search and public previews survive browser history and reload", 
   await signedIn.reload();
   await signedIn.locator("#map-preview").waitFor();
   assert.equal(await signedIn.locator("#workspace").isVisible(), false);
-  await button(signedIn.locator("#map-preview"), "Save this map").click();
+  await button(signedIn.locator("#map-preview"), "Use this map").click();
   await signedIn.getByRole("heading", { name: "Starting point", exact: true }).waitFor();
   assert.equal(await signedIn.getByLabel("Destination").inputValue(), "frontend-developer");
 
@@ -2107,7 +2176,7 @@ test("directory search and public previews survive browser history and reload", 
     data: { name: "First choice learner", email: "directory-" + run + "@example.test", password: run, password_confirmation: run },
   })).ok());
   await needsCharacter.goto(share.href);
-  await button(needsCharacter.locator("#map-preview"), "Save this map").click();
+  await button(needsCharacter.locator("#map-preview"), "Use this map").click();
   await characterPicker(needsCharacter).getByRole("heading", { name: "Choose your character", exact: true }).waitFor();
   await selectCharacter(needsCharacter, "archivist-female");
   assert.equal(await needsCharacter.getByLabel("Destination").inputValue(), "frontend-developer");

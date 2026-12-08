@@ -31,3 +31,29 @@ For character onboarding, the four workers handled the account API, the picker, 
 For the return-to-practice release, two workers paired on mobile navigation and another held back real route responses in Chromium to reproduce the switch bug. The service worker ran a missed FastAPI check through the local model. The first attempts gave poor validation advice, so the worker added the lesson’s reviewed exercise and expected result to the prompt and repeated the test. The manager integrated the skill-copy preview and tested it with two accounts.
 
 For the playable preview, the planner worker checked that marking SQL as familiar removes its 30-minute stop while PostgreSQL stays on the route. The interface worker tested avatar movement after a confirmed practice save. The account workers handled field errors, reset links and session revocation. During the phone walkthrough, the manager found that opening a reset link in an existing tab required a refresh. The account interface worker added a regression, and the manager verified that the form now opens and clears the link immediately.
+
+## Young adult character artwork
+
+The eight character pairs were generated with the built-in image tool. Each pair supplies the same worker in starting clothes and in the uniform earned at Epic. The packager preserved the starting face and hair in both exports. The rank frames and backgrounds continue to show progress from Common to Mythic.
+
+<details>
+<summary>Portrait generation prompts</summary>
+
+Each request used this opening, followed by one subject and the shared framing instructions below.
+
+> Use case: stylized-concept. A single wide two-frame sprite asset for Switchyard, a vintage railway learning RPG. High-quality, illustrated 1990s railway-adventure character select sprite, crisp deliberate chunky pixel clusters, limited pigment colors and expressive adult face with soft cheeks, friendly steady gaze.
+
+| Character | Subject |
+|---|---|
+| cartographer-male | 23-year-old man, warm deep brown skin, short tight black curls with a clean taper, teal scarf and tan surveyor's canvas jacket, folded map peeking from pocket. |
+| cartographer-female | 22-year-old woman, light brown freckled skin, dark auburn chin-length wavy bob, sage neckerchief and sand surveyor's jacket, folded map peeking from pocket. |
+| mechanist-male | 24-year-old East Asian man, black short choppy hair swept sideways, open petrol-blue mechanic coveralls over a rust work shirt, pencil in chest pocket. |
+| mechanist-female | 23-year-old Black woman, warm dark skin, dark hair in two compact curly puffs, cheerful eyes, teal boiler suit over a copper shirt, small wrench patch on chest. |
+| signal-keeper-male | 21-year-old light-skinned man, auburn side-parted hair, clean shaven soft face, navy railway signal vest over a mustard shirt, red signal-flag pin. |
+| signal-keeper-female | 24-year-old South Asian woman, deep warm medium brown skin, dark hair in a single short braid, rust railway signal jacket with ochre collar, green signal-lamp pin. |
+| archivist-male | 22-year-old Middle Eastern man with olive skin, soft short dark waves, slim round amber glasses and a moss green cardigan over a plum shirt, pocket notebook. |
+| archivist-female | 25-year-old East Asian woman with a black chin-length bob, small round copper glasses, plum shirt and dark teal archival work vest, pocket notebook. |
+
+> Show THIS ONE fictional young adult TWICE as an aligned costume swap in a 2:1 wide transparent PNG. Two equal square areas side by side. Each bust at precisely identical scale and pose looking toward camera, head centered on each half, from top of hair to mid chest. Both full heads and shoulders inside own square without touching other figure. Head top 10% height, chin 63%, bottom cut at 97%. LEFT: simple starter outfit described. RIGHT: same EXACT pixel face, skin, eyes, hair, head shape, pose and apparent young adult age, but a rich midnight-indigo formal railway jacket, gold piping and rank epaulettes, distinct chest insignia. Avoid anything new near face on right. Both arms resting, no hands. Good silhouette at icon size. No older person, gray hair, beard, wrinkles, child proportions, weapon, hat, frames, environment, ground, lettering, numbers, text, vignettes or decorative panels. Genuinely transparent negative space around both sprites so scenery can show through.
+
+</details>
