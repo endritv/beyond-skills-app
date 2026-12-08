@@ -53,6 +53,94 @@ async fn create(app: &Router, profile: Value) -> (String, Value) {
 }
 
 #[tokio::test]
+async fn preview_matches_save_and_preserves_route_and_journal() {
+    let directory = tempdir().unwrap();
+    let router = app(
+        directory.path().join("preview.sqlite3"),
+        coach("http://127.0.0.1:1"),
+    )
+    .unwrap();
+    let mut source = profile();
+    source["goal_id"] = json!("inventory-api");
+    source["name"] = json!("Inventory route");
+    let (path, created) = create(&router, source.clone()).await;
+    let preview = format!("{path}/preview");
+    let progress = format!("{path}/progress");
+    let journal = format!("{path}/journal");
+    let (status, current) = request(
+        &router,
+        "PUT",
+        &progress,
+        Some(json!({"version":created["version"],"skill_id":221,"done":true})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let baseline = request(&router, "GET", &journal, None).await;
+
+    source.as_object_mut().unwrap().remove("name");
+    source["excluded"] = json!([221]);
+    let update = json!({"version":current["version"],"profile":source});
+    let (status, mut proposed) = request(&router, "POST", &preview, Some(update.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(proposed["version"], current["version"]);
+    assert_eq!(proposed["profile"]["name"], "Inventory route");
+    assert!(
+        proposed["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["id"] != 221)
+    );
+    assert_eq!(
+        request(&router, "GET", &path, None).await,
+        (StatusCode::OK, current)
+    );
+    assert_eq!(request(&router, "GET", &journal, None).await, baseline);
+
+    let mut invalid = update.clone();
+    invalid["profile"]["excluded"] = json!([999999]);
+    let rejection = request(&router, "POST", &preview, Some(invalid.clone())).await;
+    assert_eq!(rejection.0, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        request(&router, "PUT", &path, Some(invalid)).await,
+        rejection
+    );
+
+    let (status, saved) = request(&router, "PUT", &path, Some(update.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    proposed["version"] = saved["version"].clone();
+    assert_eq!(proposed, saved);
+    assert_eq!(
+        request(&router, "POST", &preview, Some(update.clone()))
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    let missing = "/api/profiles/00000000-0000-4000-8000-000000000000/preview";
+    assert_eq!(
+        request(&router, "POST", missing, Some(update)).await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    source["excluded"] = json!([]);
+    let (status, restored) = request(
+        &router,
+        "POST",
+        &preview,
+        Some(json!({"version":saved["version"],"profile":source})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        restored["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["id"] == 221 && s["done"] == true)
+    );
+}
+
+#[tokio::test]
 async fn legacy_profiles_keep_their_completion_baseline_and_can_be_renamed() {
     let directory = tempdir().unwrap();
     let database = directory.path().join("switchyard.sqlite3");

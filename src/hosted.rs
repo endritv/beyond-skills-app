@@ -71,6 +71,7 @@ pub async fn hosted_app(
         .route("/maps/{id}/preview", post(preview_map))
         .route("/profiles", get(list_profiles).post(create_profile))
         .route("/profiles/{id}", get(get_profile).put(update_profile))
+        .route("/profiles/{id}/preview", post(preview_profile))
         .route(
             "/profiles/{id}/starting-skills",
             post(starting_skills::preview),
@@ -340,6 +341,20 @@ async fn get_journal(
     }))
 }
 
+async fn preview_profile(
+    State(state): State<HostedState>,
+    owner: User,
+    path: ProfilePath,
+    body: Result<Json<ProfileUpdate>, JsonRejection>,
+) -> Result<Json<Snapshot>, ApiError> {
+    let Json(update) = body?;
+    let id = owned_profile_id(path)?;
+    let version = expected_version(update.version)?;
+    let record = read_profile(&mut *state.pool.acquire().await?, id, owner.id, false).await?;
+    let snapshot = super::preview_snapshot(&state.catalog, record, version, update.profile)?;
+    Ok(named_snapshot(snapshot, &owner))
+}
+
 async fn update_profile(
     State(state): State<HostedState>,
     owner: User,
@@ -475,11 +490,7 @@ async fn update_record(
     let mut transaction = pool.begin().await?;
     standings::lock_account(&mut transaction, owner_id).await?;
     let mut record = read_profile(&mut transaction, id, owner_id, true).await?;
-    if record.version != version {
-        return Err(ApiError::conflict(
-            "Profile changed. Reload it and try again.",
-        ));
-    }
+    record.check_version(version)?;
     let previous = record.clone();
     record.version = record
         .version

@@ -53,6 +53,7 @@ pub fn app(database: impl AsRef<Path>, coach: Coach) -> Result<Router, String> {
         .route("/catalog", get(catalog))
         .route("/profiles", get(list_profiles).post(create_profile))
         .route("/profiles/{id}", get(get_profile).put(update_profile))
+        .route("/profiles/{id}/preview", post(preview_profile))
         .route("/profiles/{id}/journal", get(get_journal))
         .route("/profiles/{id}/progress", put(update_progress))
         .route("/profiles/{id}/coach", post(get_advice))
@@ -233,6 +234,33 @@ async fn get_profile(
     let record = state.store.get(profile_id(path)?).await?;
     let steps = plan_record(&state.catalog, &record)?;
     Ok(Json(Snapshot::new(&record, steps)))
+}
+
+async fn preview_profile(
+    State(state): State<AppState>,
+    path: Result<RoutePath<String>, PathRejection>,
+    body: Result<Json<ProfileUpdate>, JsonRejection>,
+) -> Result<Json<Snapshot>, ApiError> {
+    let Json(update) = body?;
+    let id = profile_id(path)?;
+    let version = expected_version(update.version)?;
+    let record = state.store.get(id).await?;
+    Ok(Json(preview_snapshot(
+        &state.catalog,
+        record,
+        version,
+        update.profile,
+    )?))
+}
+
+fn preview_snapshot(
+    catalog: &Catalog,
+    mut record: Record,
+    version: i64,
+    profile: Profile,
+) -> Result<Snapshot, ApiError> {
+    record.check_version(version)?;
+    apply_profile(catalog, &mut record, profile)
 }
 
 async fn update_profile(

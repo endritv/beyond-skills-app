@@ -38,6 +38,7 @@ let learning;
 let credentialContext;
 let profileId = readProfileID();
 let routeIntent = 0;
+let previewRevision = 0;
 let snapshot;
 let selectedId;
 let draft;
@@ -424,6 +425,7 @@ function savePendingOnboardingGoal(goalId, skills = []) {
 }
 
 function showDirectory(focus = true) {
+  clearRoutePreview();
   routeIntent++;
   if (focus) savePendingOnboardingGoal(null);
   ui["map-directory"].hidden = false;
@@ -537,6 +539,7 @@ function acceptAccount(account, goalId) {
 
 async function signOut() {
   if (busy) return;
+  clearRoutePreview();
   routeIntent++;
   setBusy(true);
   notice();
@@ -768,6 +771,7 @@ async function refreshRoster() {
 }
 
 function resetDeveloperView() {
+  clearRoutePreview();
   selectedId = undefined;
   coach = null;
   conflict = false;
@@ -783,6 +787,7 @@ function resetDeveloperView() {
 
 async function switchDeveloper(id) {
   if (busy) return;
+  clearRoutePreview();
   const intent = ++routeIntent;
   if (hosted && !characterUI.available()) {
     ui["developer-picker"].close();
@@ -841,8 +846,10 @@ function renderEditorState() {
   ui["toggle-editor"].hidden = !snapshot;
   ui["toggle-editor"].textContent = editing ? "Cancel edits" : "Edit starting point";
   ui["toggle-editor"].setAttribute("aria-expanded", String(editing));
+  ui["preview-route-actions"].hidden = !editing || !snapshot;
+  if (!editing) clearRoutePreview();
   document.getElementById("starting-point-guide").textContent = snapshot
-    ? "Rebuild route updates this route with the ratings below."
+    ? "Preview changes before using Rebuild route to save them."
     : "Build route saves your starting point. You can begin with no rated skills.";
   renderMobilePractice();
 }
@@ -868,6 +875,7 @@ function renderMobilePractice() {
 }
 
 function renderSelections() {
+  clearRoutePreview();
   startingSkills?.refresh();
   const selected = ui["skill-selections"];
   selected.replaceChildren();
@@ -890,6 +898,7 @@ function renderSelections() {
         select.value = item.level;
         select.addEventListener("change", () => {
           item.level = Number(select.value);
+          clearRoutePreview();
         });
         row.append(select);
       }
@@ -1669,10 +1678,7 @@ function animateProgress(previous, updated, skill, formerMarker) {
   );
 }
 
-function showChanges(previous, current) {
-  const container = ui["route-changes"];
-  container.replaceChildren();
-  if (!previous) return;
+function routeChanges(previous, current) {
   const before = new Map(previous.steps.map((step) => [step.id, step]));
   const after = new Map(current.steps.map((step) => [step.id, step]));
   const retainedBefore = [...before.keys()].filter((id) => after.has(id));
@@ -1684,15 +1690,29 @@ function showChanges(previous, current) {
     ["Removed", removed],
     ["Reordered", retainedAfter.filter((id, index) => id !== retainedBefore[index]).map((id) => after.get(id))],
   ];
-  const details = el("details", { class: "changes", open: "" }, el("summary", {}, "Route changes"));
+  return {
+    changes,
+    kept: current.steps.filter((step) => step.done && before.get(step.id)?.done).map((step) => step.name),
+    offRoute: removed.filter((step) => step.done).map((step) => step.name),
+    restored: added.filter((step) => step.done).map((step) => step.name),
+  };
+}
+
+function appendStationChanges(container, changes) {
   for (const [label, steps] of changes) {
-    if (steps.length) details.append(el("p", {}, el("strong", {}, label + " "), steps.map((step) => step.name).join(", ")));
+    if (steps.length) container.append(el("p", {}, el("strong", {}, label + " "), steps.map((step) => step.name).join(", ")));
   }
-  if (changes.every(([, steps]) => steps.length === 0)) details.append(el("p", {}, "The same practice steps are in the same order."));
-  const kept = current.steps.filter((step) => step.done && before.get(step.id)?.done).length;
-  if (kept) details.append(el("p", {}, "Kept " + kept + " completed " + (kept === 1 ? "step." : "steps.")));
-  const offRoute = removed.filter((step) => step.done).map((step) => step.name);
-  const restored = added.filter((step) => step.done).map((step) => step.name);
+  if (changes.every(([, steps]) => steps.length === 0)) container.append(el("p", {}, "The same practice steps are in the same order."));
+}
+
+function showChanges(previous, current) {
+  const container = ui["route-changes"];
+  container.replaceChildren();
+  if (!previous) return;
+  const { changes, kept, offRoute, restored } = routeChanges(previous, current);
+  const details = el("details", { class: "changes", open: "" }, el("summary", {}, "Route changes"));
+  appendStationChanges(details, changes);
+  if (kept.length) details.append(el("p", {}, "Kept " + kept.length + " completed " + (kept.length === 1 ? "step." : "steps.")));
   const list = new Intl.ListFormat(document.documentElement.lang || "en");
   if (offRoute.length) details.append(el("p", {}, "Your skill journal still includes " + list.format(offRoute) + "."));
   if (restored.length) details.append(el("p", {}, "You’ve already completed " + list.format(restored) + "."));
@@ -1707,8 +1727,86 @@ function showChanges(previous, current) {
   ui["route-progress"].before(container);
 }
 
+function clearRoutePreview() {
+  previewRevision++;
+  const panel = ui["draft-route-preview"];
+  panel.hidden = true;
+  panel.replaceChildren();
+  ui["draft-preview-status"].textContent = "";
+}
+
+function profileFromEditor() {
+  const name = ui["developer-name"].value.trim();
+  const profile = { ...draft, goal_id: ui.goal.value, experience_years: ui.years.valueAsNumber };
+  if (snapshot && !snapshot.profile.name && name === developerName(snapshot)) delete profile.name;
+  else profile.name = name;
+  return profile;
+}
+
+async function previewRouteChanges() {
+  if (busy || conflict || !editing || !snapshot || !ui["profile-form"].reportValidity()) return;
+  clearRoutePreview();
+  const revision = previewRevision;
+  const intent = routeIntent;
+  const saved = snapshot;
+  const active = () => revision === previewRevision && intent === routeIntent &&
+    snapshot === saved && editing && !ui.workspace.hidden && !conflict;
+  const status = ui["draft-preview-status"];
+  const button = ui["preview-route-changes"];
+  status.textContent = "Previewing changes…";
+  try {
+    const proposal = await request(profilePath(saved.id) + "/preview", "POST", {
+      version: saved.version,
+      profile: profileFromEditor(),
+    });
+    if (!active()) return;
+    const { changes, kept, offRoute, restored } = routeChanges(saved, proposal);
+    const remaining = ({ steps }) => steps.reduce((sum, step) => sum + (step.done ? 0 : step.minutes), 0);
+    const panel = ui["draft-route-preview"];
+    const title = el("h3", { id: "draft-preview-title", tabindex: "-1" }, "Route preview");
+    panel.append(title, el("h4", {}, "Practice time remaining"),
+      el("dl", { class: "draft-preview-times" },
+        el("div", {}, el("dt", {}, "Saved route"), el("dd", { id: "preview-remaining-before" }, remaining(saved) + " min")),
+        el("div", {}, el("dt", {}, "After rebuild"), el("dd", { id: "preview-remaining-after" }, remaining(proposal) + " min")),
+      ),
+    );
+    appendStationChanges(panel, changes);
+    const list = new Intl.ListFormat(document.documentElement.lang || "en");
+    if (kept.length) panel.append(el("p", {}, el("strong", {}, "Completed steps kept "), list.format(kept)));
+    if (offRoute.length) panel.append(el("p", {}, el("strong", {}, "Still in your journal "), list.format(offRoute)));
+    if (restored.length) panel.append(el("p", {}, el("strong", {}, "Returning already complete "), list.format(restored)));
+    panel.append(el("p", { class: "field-hint" }, "Rebuild route to apply these changes."));
+    panel.hidden = false;
+    status.textContent = "Preview ready.";
+    if (document.activeElement === button) title.focus();
+  } catch (error) {
+    if (!active() || error.sessionExpired) return;
+    if (error.status === 409) {
+      clearRoutePreview();
+      showRouteConflict();
+      setBusy(false);
+      ui.recover.focus();
+    } else {
+      status.textContent = "Could not preview changes. " + error.message;
+    }
+  }
+}
+
+function showRouteConflict() {
+  conflict = true;
+  if (journalLoad === "stale") {
+    renderJournal();
+    renderRank();
+  }
+  const message = editing
+    ? "The route changed in another session. Load the latest route to continue. Your unsaved edits will be cleared."
+    : "The route changed in another session. Load the latest route to continue.";
+  notice(message, "Load latest route", loadLatest);
+}
+
 async function mutation(work, onSuccess, button) {
   if (busy || conflict) return;
+  clearRoutePreview();
   routeIntent++;
   setBusy(true);
   notice();
@@ -1718,15 +1816,7 @@ async function mutation(work, onSuccess, button) {
     if (error.sessionExpired) {
       return;
     } else if (error.status === 409 && snapshot) {
-      conflict = true;
-      if (journalLoad === "stale") {
-        renderJournal();
-        renderRank();
-      }
-      const message = editing
-        ? "The route changed in another session. Load the latest route to continue. Your unsaved edits will be cleared."
-        : "The route changed in another session. Load the latest route to continue.";
-      notice(message, "Load latest route", loadLatest);
+      showRouteConflict();
     } else {
       notice("Could not save your changes. " + error.message);
     }
@@ -1822,6 +1912,7 @@ function updateProgress(step, source) {
 
 async function askCoach(step) {
   if (busy || conflict) return;
+  clearRoutePreview();
   routeIntent++;
   notice();
   const button = document.getElementById("ask-coach");
@@ -1890,8 +1981,14 @@ ui["toggle-editor"].addEventListener("click", () => {
     ui["developer-name"].focus();
   }
 });
-ui.goal.addEventListener("change", () => renderGoalPreview(true));
+ui["preview-route-changes"].addEventListener("click", previewRouteChanges);
+ui.goal.addEventListener("change", () => {
+  clearRoutePreview();
+  renderGoalPreview(true);
+});
+ui.years.addEventListener("input", clearRoutePreview);
 ui["developer-name"].addEventListener("input", () => {
+  clearRoutePreview();
   const input = ui["developer-name"];
   nameTouched = true;
   input.setCustomValidity(input.value && !input.value.trim() ? "Enter a developer name." : "");
@@ -1902,12 +1999,7 @@ ui["skill-search"].addEventListener("keydown", (event) => {
 });
 ui["profile-form"].addEventListener("submit", (event) => {
   event.preventDefault();
-  const name = ui["developer-name"].value.trim();
-  if (!snapshot?.profile.name && snapshot && name === developerName(snapshot)) delete draft.name;
-  else draft.name = name;
-  draft.goal_id = ui.goal.value;
-  draft.experience_years = ui.years.valueAsNumber;
-  saveRoute(draft, ui["build-route"]);
+  saveRoute(profileFromEditor(), ui["build-route"]);
 });
 ui["try-example"].addEventListener("click", () => {
   const example = freshProfile();

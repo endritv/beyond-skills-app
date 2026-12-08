@@ -23,6 +23,17 @@ pub(crate) struct Record {
     pub completed: BTreeSet<u32>,
 }
 
+impl Record {
+    pub(crate) fn check_version(&self, version: i64) -> Result<(), ApiError> {
+        if self.version != version {
+            return Err(ApiError::conflict(
+                "Profile changed. Reload it and try again.",
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Serialize)]
 pub(crate) struct ProfileSummary {
     pub id: String,
@@ -181,11 +192,7 @@ impl Store {
             let transaction =
                 connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let mut record = load(&transaction, id)?;
-            if record.version != version {
-                return Err(ApiError::conflict(
-                    "Profile changed. Reload it and try again.",
-                ));
-            }
+            record.check_version(version)?;
 
             let previous = record.clone();
 

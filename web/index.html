@@ -172,6 +172,11 @@
                   <input id="skill-search" type="search" autocomplete="off" aria-controls="skill-results" placeholder="Find a skill by name">
                   <div id="skill-results"></div>
                 </div>
+                <div class="form-actions" id="preview-route-actions" hidden>
+                  <button class="button button-quiet" type="button" id="preview-route-changes" aria-controls="draft-route-preview">Preview changes</button>
+                </div>
+                <p id="draft-preview-status" class="field-hint" role="status"></p>
+                <section id="draft-route-preview" class="draft-route-preview" aria-labelledby="draft-preview-title" hidden></section>
                 <div class="form-actions">
                   <button class="button button-main" type="submit" id="build-route">Build route</button>
                   <button class="button button-quiet" type="button" id="try-example">Try example</button>

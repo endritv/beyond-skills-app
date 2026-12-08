@@ -223,6 +223,21 @@ fieldset { border: 0; padding: 0; margin: 1.25rem 0 0; min-width: 0; }
 .changes { margin-bottom: 1rem; padding: .65rem .85rem; background: var(--sage); border-left: 3px solid #ecae77; font-size: .88rem; }
 .changes summary { color: var(--ink); font-weight: 700; cursor: pointer; }
 .changes p { margin-top: .35rem; color: var(--muted); }
+.draft-route-preview {
+  margin-top: .75rem;
+  padding: .75rem;
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--signal);
+  background: #24221e;
+  overflow-wrap: anywhere;
+}
+.draft-route-preview h4 { margin-top: .45rem; }
+.draft-route-preview p { margin-top: .4rem; }
+.draft-preview-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin: .5rem 0; }
+.draft-preview-times div { padding: .4rem; background: var(--canvas); }
+.draft-preview-times dt { color: var(--muted); font-size: .78rem; }
+.draft-preview-times dd { margin: .15rem 0 0; color: var(--signal); font-weight: 750; }
+#draft-preview-status:empty { margin: 0; }
 
 .notice { display: flex; justify-content: space-between; align-items: center; gap: .7rem 1rem; flex-wrap: wrap; margin-top: 1.25rem; padding: .6rem 1rem; background: #462921; color: #ffe3dd; border-left: 4px solid var(--signal); }
 .notice p { margin: 0; }
