@@ -186,3 +186,9 @@ The [served WebP](../web/images/night-yard.webp) is 960 × 640. The [icon licens
 - **Choice** Use the Rust planner for the public preview, mark targets and prerequisites on the track, and move the character when saved practice changes. Validate account fields on submission and send expiring reset links by email.
 - **Why** A visitor can see how one known skill changes the route before signing up. A returning learner can recover access to that same progress. [Acceptance cases](../docs/spec.md#try-a-route-take-your-place-and-recover-an-account)
 - **Commits** `git log --grep='Decision: D20'`
+
+## D21. Guide the first session and refresh the railway crew
+
+- Put the next action and its consequence beside each choice from preview to practice. Optional credentials can wait until the learner wants them.
+- Replace all eight characters with young adult portraits and keep their identities through promotion. Existing accounts keep their chosen railway role.
+- **Commits** `git log --grep='Decision: D21'`
