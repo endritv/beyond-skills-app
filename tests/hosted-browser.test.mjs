@@ -1573,7 +1573,8 @@ test("a learner can act on a quiz result and find it again after a replan", {
   const origin = await startHosted(t);
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: "reduce" });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: "reduce" });
+  const page = await context.newPage();
   page.setDefaultTimeout(8_000);
   await seedCharacterAccount(page.request, origin, "Journal learner", "archivist-male");
   await saveHostedFixture(page.request, origin, { goal_id: "inventory-api" });
