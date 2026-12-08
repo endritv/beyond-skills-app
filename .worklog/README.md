@@ -195,5 +195,5 @@ The [served WebP](../web/images/night-yard.webp) is 960 × 640. The [icon licens
 
 ## D22. Give each developer an account page
 
-- Put personal details, the saved portrait and account rank together. Require the current password to change the sign-in email. Start a 48-hour wait when a character choice is saved. Existing choices with no timestamp can change immediately.
+- Put personal details, the saved portrait and account rank together. Require the current password to change the sign-in email. Start a 48-hour wait when a character choice is saved. Existing choices with no timestamp can change immediately. Engineering nicknames live in the character catalog so a rename preserves every saved choice and cooldown.
 - **Commits** `git log --grep='Decision: D22'`

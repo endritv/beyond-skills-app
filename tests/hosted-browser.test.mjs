@@ -322,7 +322,7 @@ test("undoing the station that earned Epic restores the same character in Rare g
   async function expectUniform(tier, file) {
     const frame = page.locator('#character-avatar-frame[data-tier="' + tier + '"]');
     await frame.locator('img[src="/characters/' + file + '.webp"]').waitFor();
-    assert.equal(await frame.locator("img").getAttribute("alt"), "Mechanist, Female");
+    assert.equal(await frame.locator("img").getAttribute("alt"), "Bug Wrangler, Female");
     assert.ok((await frame.locator("img").evaluate((img) => getComputedStyle(img).backgroundImage))
       .includes("/characters/rank-" + tier + ".webp"));
   }
@@ -362,7 +362,7 @@ test("a first choice saved in another tab can finish onboarding without replacin
   await characterPicker(untouched).waitFor();
   await selectCharacter(other, "mechanist-female");
   await characterPicker(untouched).waitFor({ state: "hidden" });
-  await portrait(untouched, "Mechanist, Female").waitFor();
+  await portrait(untouched, "Bug Wrangler, Female").waitFor();
   const useSaved = button(picker, "Use saved character");
   await useSaved.waitFor();
   assert.ok(await candidate.isChecked());
@@ -370,7 +370,7 @@ test("a first choice saved in another tab can finish onboarding without replacin
   await useSaved.tap();
   await pending.getByRole("heading", { name: "Starting point" }).waitFor();
   assert.equal(await pending.getByLabel("Destination").inputValue(), "inventory-api");
-  await portrait(pending, "Mechanist, Female").waitFor();
+  await portrait(pending, "Bug Wrangler, Female").waitFor();
   assert.equal((await (await pending.request.get(origin + "/api/character")).json()).selected_id, "mechanist-female");
 });
 
@@ -590,7 +590,7 @@ test("the phone account editor preserves the current route and requires a passwo
   await dialog.getByRole("heading", { name: "Your account", exact: true }).waitFor();
   await dialog.getByText(original.name, { exact: true }).waitFor();
   await dialog.getByText(original.email, { exact: true }).waitFor();
-  const accountPortrait = dialog.getByRole("img", { name: "Cartographer, Male", exact: true });
+  const accountPortrait = dialog.getByRole("img", { name: "Stack Tracer, Male", exact: true });
   assert.equal(await accountPortrait.getAttribute("src"), await page.locator("#character-avatar").getAttribute("src"));
   await dialog.locator("#account-profile-rank").getByText(/Common/).waitFor();
   await dialog.locator("#account-profile-points").getByText("4 rank points", { exact: true }).waitFor();
@@ -848,7 +848,7 @@ test("switching developer accounts replaces private workspace data in every tab 
   await login(page, second);
   for (const tab of [page, sameDeviceTab]) {
     await expectAccount(tab, second);
-    await portrait(tab, "Archivist, Female").waitFor();
+    await portrait(tab, "Git Archaeologist, Female").waitFor();
     const saved = tab.locator("#owned-maps");
     await saved.getByText(secondRouteName, { exact: true }).waitFor();
     assert.equal(await saved.getByText(routeName, { exact: true }).count(), 0);
@@ -874,8 +874,8 @@ test("switching developer accounts replaces private workspace data in every tab 
   await openSwitchDialog();
   await login(page, first);
   await expectAccount(sameDeviceTab, first);
-  await portrait(page, "Cartographer, Male").waitFor();
-  await portrait(sameDeviceTab, "Cartographer, Male").waitFor();
+  await portrait(page, "Stack Tracer, Male").waitFor();
+  await portrait(sameDeviceTab, "Stack Tracer, Male").waitFor();
   const saved = page.locator("#owned-maps");
   await saved.getByText("Duplicate routes (2)", { exact: true }).waitFor();
   const accessibleMaps = await saved.ariaSnapshot();
@@ -916,7 +916,7 @@ test("character onboarding keeps a pending map, loads every portrait and follows
   const portraits = picker.locator("#character-choices img");
   assert.equal(await options.count(), 8);
   assert.equal(await portraits.count(), 8);
-  for (const archetype of ["Cartographer", "Mechanist", "Signal Keeper", "Archivist"]) {
+  for (const archetype of ["Stack Tracer", "Bug Wrangler", "Pager Tamer", "Git Archaeologist"]) {
     for (const variant of ["Male", "Female"]) {
       assert.equal(await picker.getByRole("radio", { name: new RegExp(archetype + ".*" + variant) }).count(), 1);
     }
@@ -940,7 +940,7 @@ test("character onboarding keeps a pending map, loads every portrait and follows
   await picker.getByRole("heading", { name: "Choose your character", exact: true }).waitFor();
   await picker.getByText("After you confirm, set your starting skills for Inventory API.", { exact: true }).waitFor();
   await selectCharacter(page, "cartographer-female");
-  await portrait(page, "Cartographer, Female").waitFor();
+  await portrait(page, "Stack Tracer, Female").waitFor();
   const accountRank = page.locator("#character-rank");
   await accountRank.getByText("Account rank: Common", { exact: true }).waitFor();
   assert.equal(await page.getByLabel("Destination").inputValue(), "inventory-api");
@@ -974,7 +974,7 @@ test("character onboarding keeps a pending map, loads every portrait and follows
   await picker.locator('input[value="mechanist-male"]').press("Space");
   await page.keyboard.press("Escape");
   await picker.waitFor({ state: "hidden" });
-  await portrait(page, "Cartographer, Female").waitFor();
+  await portrait(page, "Stack Tracer, Female").waitFor();
   await button(page, "Change character").tap();
   await chooseCharacterRadio(page, "mechanist-male");
   const localUnlock = await page.evaluate(timestamp => new Intl.DateTimeFormat("en-US", {
@@ -1008,7 +1008,7 @@ test("character onboarding keeps a pending map, loads every portrait and follows
   await page.locator("#rank-tier").getByText("Common", { exact: true }).waitFor();
   await accountRank.getByText("Account rank: Uncommon", { exact: true }).waitFor();
   await page.reload();
-  await portrait(page, "Cartographer, Female").waitFor();
+  await portrait(page, "Stack Tracer, Female").waitFor();
   await accountRank.getByText("Account rank: Uncommon", { exact: true }).waitFor();
   assert.equal(await picker.isVisible(), false);
   await button(page, "Change character").tap();
@@ -1028,7 +1028,7 @@ test("character onboarding keeps a pending map, loads every portrait and follows
   assert.ok(epic.ok());
   await page.reload();
   await accountRank.getByText("Account rank: Epic", { exact: true }).waitFor();
-  const veteran = portrait(page, "Cartographer, Female");
+  const veteran = portrait(page, "Stack Tracer, Female");
   await veteran.waitFor();
   const uniform = await veteran.evaluate(async (element) => {
     await element.decode();
@@ -1067,7 +1067,7 @@ test("a returning account with a saved route and no prior portrait completes onb
   await login(page, account);
   await characterPicker(page).getByRole("heading", { name: "Choose your character", exact: true }).waitFor();
   await selectCharacter(page, "signal-keeper-female");
-  await portrait(page, "Signal Keeper, Female").waitFor();
+  await portrait(page, "Pager Tamer, Female").waitFor();
   await page.locator('#character-avatar-frame[data-tier="mythic"]').waitFor();
   const saved = page.locator("#owned-maps li").filter({ hasText: "Saved analysis" });
   await button(saved, "Open Python Data Stack").click();
@@ -1134,14 +1134,14 @@ test("all ranked character renders preserve the starting face and hair with six 
 
     await page.goto(origin);
     await page.locator("#character-rank").getByText("Account rank: " + tier, { exact: true }).waitFor();
-    const avatar = portrait(page, "Cartographer, Male");
+    const avatar = portrait(page, "Stack Tracer, Male");
     await avatar.waitFor();
     const marker = page.locator("#route-content .route-character");
     const open = button(page.locator("#owned-maps"), "Open " + inventory);
     await marker.or(open).filter({ visible: true }).first().waitFor();
     if (await open.isVisible()) await open.press("Enter");
     await marker.waitFor();
-    assert.equal(await marker.getAttribute("data-character"), "Cartographer, Male");
+    assert.equal(await marker.getAttribute("data-character"), "Stack Tracer, Male");
     assert.equal(await marker.getAttribute("src"), await avatar.getAttribute("src"));
     await button(page, "Change character").tap();
     const picker = characterPicker(page);
@@ -1324,7 +1324,7 @@ test("the required character picker preserves the first preview and pending map 
   assert.equal(await confirm.isDisabled(), true);
 
   const candidate = await chooseCharacterRadio(page, "mechanist-female");
-  await summary.getByRole("img", { name: "Mechanist, Female", exact: true }).waitFor();
+  await summary.getByRole("img", { name: "Bug Wrangler, Female", exact: true }).waitFor();
   const confirmBounds = await confirm.boundingBox();
   assert.ok(confirmBounds && confirmBounds.y >= 0 &&
     confirmBounds.y + confirmBounds.height <= page.viewportSize().height, "Confirm fits the phone after selecting a portrait");
@@ -1340,7 +1340,7 @@ test("the required character picker preserves the first preview and pending map 
   await picker.getByText("Temporary character save failure.", { exact: true }).waitFor();
   assert.equal(await candidate.isChecked(), true);
   assert.equal((await (await page.request.get(origin + "/api/character")).json()).selected_id, null);
-  await summary.getByRole("img", { name: "Mechanist, Female", exact: true }).waitFor();
+  await summary.getByRole("img", { name: "Bug Wrangler, Female", exact: true }).waitFor();
 
   await confirm.press("Enter");
   await picker.getByText("Could not confirm your character was saved. Try again.", { exact: true }).waitFor();
@@ -1357,7 +1357,7 @@ test("the required character picker preserves the first preview and pending map 
     releaseRetry.resolve();
   }
   await picker.waitFor({ state: "hidden" });
-  await portrait(page, "Mechanist, Female").waitFor();
+  await portrait(page, "Bug Wrangler, Female").waitFor();
   await page.getByRole("heading", { name: "Starting point", exact: true }).waitFor();
   assert.equal(await page.getByLabel("Destination").inputValue(), "inventory-api");
   assert.deepEqual(writes.map(({ character_id }) => character_id), Array(3).fill("mechanist-female"));
@@ -1510,12 +1510,12 @@ test("required selection offers sign-out and account switch and ignores a delaye
     await button(picker, "Switch developer").tap();
     await page.getByRole("dialog", { name: "Switch developer", exact: true }).waitFor();
     await login(page, otherAccount);
-    await portrait(page, "Archivist, Male").waitFor();
+    await portrait(page, "Git Archaeologist, Male").waitFor();
     const lateResponse = page.waitForResponse(response => response.headers()["x-test-earlier-account"] === "1");
     release.resolve();
     await (await lateResponse).finished();
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    await portrait(page, "Archivist, Male").waitFor();
+    await portrait(page, "Git Archaeologist, Male").waitFor();
     assert.equal(await picker.isVisible(), false);
     assert.equal(await page.getByRole("heading", { name: "Starting point", exact: true }).isVisible(), false);
     assert.equal((await (await page.request.get(origin + "/api/auth/me")).json()).user.email, otherAccount.email);
@@ -1550,7 +1550,7 @@ test("another tab refreshes a saved character without replacing its route or opt
   await second.goto(origin);
   const originalRoute = second.locator("#route-summary").getByText(inventory, { exact: true });
   await originalRoute.waitFor();
-  await portrait(second, "Cartographer, Male").waitFor();
+  await portrait(second, "Stack Tracer, Male").waitFor();
   await second.evaluate(() => {
     window.characterTestStillSamePage = true;
   });
@@ -1565,13 +1565,13 @@ test("another tab refreshes a saved character without replacing its route or opt
   const picker = characterPicker(second);
   assert.equal(await picker.locator("#character-pending-map").isVisible(), false);
   const candidate = await chooseCharacterRadio(second, "signal-keeper-female");
-  const preview = picker.locator("#character-selection-summary").getByRole("img", { name: "Signal Keeper, Female", exact: true });
+  const preview = picker.locator("#character-selection-summary").getByRole("img", { name: "Pager Tamer, Female", exact: true });
   await preview.waitFor();
 
   await button(first, "Change character").tap();
   await selectCharacter(first, "archivist-female");
-  await portrait(first, "Archivist, Female").waitFor();
-  await second.locator('#character-avatar[alt="Archivist, Female"]').waitFor();
+  await portrait(first, "Git Archaeologist, Female").waitFor();
+  await second.locator('#character-avatar[alt="Git Archaeologist, Female"]').waitFor();
   assert.equal(await candidate.isChecked(), true);
   assert.equal(await button(picker, "Confirm character").isDisabled(), true);
   await preview.waitFor();
@@ -1579,7 +1579,7 @@ test("another tab refreshes a saved character without replacing its route or opt
 
   await button(picker, "Close").tap();
   await picker.waitFor({ state: "hidden" });
-  await portrait(second, "Archivist, Female").waitFor();
+  await portrait(second, "Git Archaeologist, Female").waitFor();
   await originalRoute.waitFor();
   assert.equal(await experience.inputValue(), "17");
   assert.equal(secondTabWrites, 0);
@@ -1591,13 +1591,13 @@ test("another tab refreshes a saved character without replacing its route or opt
   assert.ok(Number.isFinite(Date.parse(locked.change_available_at)));
   await setFixtureCharacterTime(first.request, origin, "expired");
   await first.reload();
-  await portrait(first, "Archivist, Female").waitFor();
+  await portrait(first, "Git Archaeologist, Female").waitFor();
   await button(first, "Change character").tap();
   await chooseCharacterRadio(first, "signal-keeper-female");
   const confirm = button(characterPicker(first), "Confirm character");
   assert.equal(await confirm.isEnabled(), true);
   await confirm.press("Enter");
-  await portrait(first, "Signal Keeper, Female").waitFor();
+  await portrait(first, "Pager Tamer, Female").waitFor();
 });
 
 async function saveHostedFixture(api, origin, profile) {
@@ -1806,7 +1806,7 @@ test("a delayed remembered route cannot displace a newer draft, route, or accoun
     await chosen.waitFor();
     await oldAccount.finish();
     await chosen.waitFor();
-    await portrait(oldAccount.page, "Archivist, Female").waitFor();
+    await portrait(oldAccount.page, "Git Archaeologist, Female").waitFor();
     assert.equal(await storedRoute(oldAccount.page), otherRoute.id);
     assert.equal(await oldAccount.page.getByText("Remembered inventory", { exact: true }).count(), 0);
   } finally {
@@ -2097,7 +2097,7 @@ test("registration validates all fields together and submits password confirmati
   assert.equal(await email.inputValue(), "");
   assert.equal(await password.inputValue(), "");
   await login(page, account);
-  await portrait(page, "Cartographer, Female").waitFor();
+  await portrait(page, "Stack Tracer, Female").waitFor();
 
   await button(page, "Switch developer").tap();
   await dialog.getByRole("heading", { name: "Switch developer", exact: true }).waitFor();
@@ -2105,7 +2105,7 @@ test("registration validates all fields together and submits password confirmati
   assert.equal(await confirmation.isDisabled(), true);
   assert.equal(await button(dialog, "Create an account").isVisible(), false);
   await login(page, other);
-  await portrait(page, "Archivist, Female").waitFor();
+  await portrait(page, "Git Archaeologist, Female").waitFor();
   assert.deepEqual(requests, [
     { pathname: "/api/auth/register", data: { ...account, email: other.email, password_confirmation: account.password } },
     { pathname: "/api/auth/register", data: { ...account, password_confirmation: account.password } },
@@ -2403,7 +2403,7 @@ test("the phone railway labels stations and moves the character only after a con
   const current = rail.locator('[aria-current="step"]');
   const marker = current.locator(".route-character");
   const motion = () => page.evaluate(() => window.stationAnimations);
-  const source = await portrait(page, "Cartographer, Female").getAttribute("src");
+  const source = await portrait(page, "Stack Tracer, Female").getAttribute("src");
 
   await marker.waitFor();
   assert.equal(await marker.getAttribute("src"), source);

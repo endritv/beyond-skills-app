@@ -24,7 +24,7 @@ When building a second map, open **Reuse my starting skills**. Pick a saved rout
 
 ## Choose or change your character
 
-The Cartographer, Mechanist, Signal Keeper and Archivist each have a male and a female portrait. All eight workers are adults aged 20–25. Select a portrait to preview it at your current account rank and see the score needed for the next tier. Choose **Confirm character** to save it. If the choices fail to load, choose **Retry characters**. If the save fails, your choice stays selected so you can confirm again.
+The Stack Tracer, Bug Wrangler, Pager Tamer and Git Archaeologist each have a male and a female portrait. All eight workers are adults aged 20–25. Select a portrait to preview it at your current account rank and see the score needed for the next tier. Choose **Confirm character** to save it. If the choices fail to load, choose **Retry characters**. If the save fails, your choice stays selected so you can confirm again.
 
 Open **View account** to see your saved portrait, rank points and the next rank. Edit your display name or sign-in email there. Enter your current password when changing your email. Close the account view to return to the route or draft you were working on.
 

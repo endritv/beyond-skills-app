@@ -1401,10 +1401,10 @@ async fn hosted_character_selection_is_private_and_reflects_the_best_route() {
     );
     let mut expected = Vec::new();
     for (slug, archetype) in [
-        ("cartographer", "Cartographer"),
-        ("mechanist", "Mechanist"),
-        ("signal-keeper", "Signal Keeper"),
-        ("archivist", "Archivist"),
+        ("cartographer", "Stack Tracer"),
+        ("mechanist", "Bug Wrangler"),
+        ("signal-keeper", "Pager Tamer"),
+        ("archivist", "Git Archaeologist"),
     ] {
         for variant in ["Male", "Female"] {
             let id = format!("{slug}-{}", variant.to_ascii_lowercase());
