@@ -8,11 +8,15 @@ From the landing page, go straight to the map directory and explore a destinatio
 2. Sign in or create an account with a display name and email. For registration, enter a password of 12 to 128 characters and confirm it. A field with a problem explains what to fix. A mismatched confirmation keeps the form open. Switchyard keeps the map you chose while you sign in.
 3. If your account has no character, the picker names the map you are saving. Preview a character and confirm it. The starting-point editor then opens on the map you picked. Record your experience and known skills, then choose **Build route**.
 
+Try searching for **React developer** under Roles. Frontend Developer matches because its title includes “developer” and one of its target skills is React. Open the preview and use **Map preview link** to share the public destination. Back takes you to the same filters and returns keyboard focus to the map you opened.
+
 A returning account without a saved character sees the same picker. With no pending map, Switchyard reopens the remembered route when available or shows the directory with the account’s saved routes. Open **Saved routes** to resume a route from this browser or another device. A route without its own name uses the account’s display name. Numbered labels distinguish duplicate names.
 
 ## Return to practice or start another map
 
 On a saved route, phone users can choose **Continue practice** to open the first unfinished station. Focus lands on the exercise and the next Tab reaches its completion control. After a missed check, choose **Get practice for this check** for a task on that topic. Returning to the station restores the offer until you pass. You can still review a fully completed route.
+
+Each wrong choice on a seeded check has a hint about that answer. When you pass, finish the exercise and choose **Record practice completion** to earn the station's XP. Find your passed checks in **Skill journal**, including checks from skills that a later route edit removed. **Current route XP** counts completed stations on the route you are viewing.
 
 When building a second map, open **Reuse my starting skills**. Pick a saved route and review the ratings that meet a requirement, need more practice or fall outside the new route. Clear any skills you want to leave behind and choose **Use selected skills**. Existing ratings in the draft keep their levels. **Build route** saves the new starting point. **Back to maps** discards the draft.
 

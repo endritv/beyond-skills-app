@@ -42,11 +42,11 @@ The five core rows each count once. A completed row has working behavior, a repe
 
 | Extension | What the app records or shows | Evidence |
 |---|---|---|
-| Public map discovery | Real count of distinct accounts with a saved map. One account saving twice counts once. | [Hosted router](../tests/hosted.rs) |
+| Public map discovery | Search by role and skill together, share a public preview and use Back to return to the filtered directory. Saved-map counts include each developer once. | [Hosted router](../tests/hosted.rs) · [Browser journeys](../tests/hosted-browser.test.mjs) |
 | Accounts and mobile resume | The newest route choice survives a delayed restore. Continue opens the next unfinished exercise on a phone with keyboard or touch. | [Mobile and route-switch tests](../tests/hosted-browser.test.mjs) |
 | Account characters | Eight characters across four classes, each with a starting portrait and an earned veteran uniform. Six illustrated settings and frames show the account rank. The first-choice preview carries the chosen map through retries. Changing character keeps skills and practice. | [Character API tests](../tests/hosted.rs), [browser journeys](../tests/hosted-browser.test.mjs) |
 | Playable route and developer tiers | Six ranks, animated promotions, reduced motion, reversible XP and an opt-in comparison of distinct accounts on the same map. | [Rank journeys](../tests/rank.test.mjs) |
-| Learning material and knowledge checks | All 51 default-map stations link to learning material. Twenty-four have a graded check and follow-up practice after a miss. A passed check follows the account across maps. | [Learning tests](../tests/learning.rs) · [Coach tests](../tests/hosted.rs) |
+| Learning material and knowledge checks | All 51 default-map stations link to learning material. The 24 graded checks have 48 answer-specific hints and offer coached practice after a miss. Passed checks stay in the account’s journal after a replan. | [Learning tests](../tests/learning.rs) · [Journal and coach tests](../tests/hosted.rs) |
 | Reuse starting skills | Preview which ratings from an owned route satisfy a second destination and choose which to copy. A new route starts with zero completed practice. | [Hosted journeys](../tests/hosted-browser.test.mjs) |
 | Credential preparation | Issuer links, individual preparation milestones, private personal credentials and a learner-reported award. | [Learning sources](learning-resources.md) |
 | Seeded catalog | Roles, projects, stacks, exercises and targets come from versioned catalog data. | [Catalog seed](../seeds/catalog-v1.json), [migrations](../migrations/) |

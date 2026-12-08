@@ -1,4 +1,5 @@
 const utf8 = new TextEncoder();
+const foldSearch = (value) => value.normalize("NFKC").toLowerCase();
 
 function trimAccountText(value) {
   return value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
@@ -16,13 +17,14 @@ function isAccountEmail(email) {
     && domain.split(".").every((label) => label.length <= 63 && /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/.test(label));
 }
 
-export function createAccountUI({ ui, catalog, skillNames, request, saveMap, signedIn, openRoute, renderCredentials }) {
+export function createAccountUI({ ui, catalog, skillNames, request, saveMap, signedIn, openRoute, openDirectory, renderCredentials }) {
   const cards = new Map();
   const groups = [];
   const goals = new Map(catalog.goals.map((goal) => [goal.id, goal]));
   let counts = new Map();
   let countRequest = 0;
   let selectedGoal;
+  let previewGoal;
   let register = false;
   let switching = false;
   let submitting = false;
@@ -59,20 +61,81 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
     return count + (count === 1 ? " developer has saved this map" : " developers have saved this map");
   }
 
-  function showPreview(goal) {
-    selectedGoal = goal;
+  function directoryUrl(goalId, url = new URL(location.href)) {
+    for (const [key, value] of [
+      ["map", goalId], ["q", ui["map-search"].value.trim()], ["category", ui["map-category"].value],
+    ]) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    return url;
+  }
+
+  function showPreview(goal, navigate = false) {
+    if (navigate) {
+      history.replaceState({ ...history.state, directory: true, opener: goal.id }, "", directoryUrl());
+      history.pushState({ directory: true, preview: true }, "", directoryUrl(goal.id));
+    }
+    previewGoal = goal;
     ui["map-preview-title"].textContent = goal.name;
     const credentials = el("div");
+    const share = el("a", "Map preview link", "button button-quiet");
+    share.href = directoryUrl(goal.id, new URL(location.pathname, location.origin));
+    share.target = "_blank";
+    share.rel = "noopener";
     ui["map-preview-content"].replaceChildren(
       el("p", labelCount(goal.id), "map-preview-count"),
       el("p", goal.description, "map-preview-description"),
       el("h3", "Target skills"),
       targetList(goal),
+      share,
       credentials,
     );
     renderCredentials(credentials, goal.id, false);
-    picker.showModal();
+    if (!picker.open) picker.showModal();
     ui["save-map-choice"].focus();
+  }
+
+  function closePreview(returnToOpener) {
+    const goalId = previewGoal?.id;
+    if (picker.open) picker.close();
+    previewGoal = undefined;
+    if (!returnToOpener) return;
+    const opener = cards.get(history.state?.opener || goalId);
+    (opener && !opener.card.hidden ? opener.explore : ui["map-search"]).focus();
+  }
+
+  function restoreDirectory(fromHistory = false) {
+    const params = new URLSearchParams(location.search);
+    const hasPublicUrl = ["map", "q", "category"].some((key) => params.has(key));
+    if (!hasPublicUrl && !fromHistory) return false;
+    if (fromHistory) openDirectory(false);
+    ui["map-search"].value = params.get("q") || "";
+    ui["map-category"].value = params.get("category") || "";
+    if (ui["map-category"].selectedIndex === -1) ui["map-category"].value = "";
+    filterDirectory();
+    const goal = goals.get(params.get("map"));
+    if (goal) showPreview(goal);
+    else {
+      if (params.has("map")) history.replaceState({ directory: true }, "", directoryUrl());
+      closePreview(fromHistory);
+    }
+    return hasPublicUrl;
+  }
+
+  function dismissPreview() {
+    if (history.state?.preview) history.back();
+    else {
+      history.replaceState({ directory: true }, "", directoryUrl());
+      closePreview(true);
+    }
+  }
+
+  function leaveDirectory() {
+    const url = new URL(location.href);
+    if (!history.state?.directory && !["map", "q", "category"].some((key) => url.searchParams.has(key))) return;
+    for (const key of ["map", "q", "category"]) url.searchParams.delete(key);
+    history.replaceState(null, "", url);
   }
 
   function renderDirectory() {
@@ -89,7 +152,7 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
       for (const goal of items) {
         const card = el("li", "", "map-card");
         const count = el("p", "Loading learner count…", "map-count");
-        const explore = button("Explore " + goal.name, () => showPreview(goal), "quiet");
+        const explore = button("Explore " + goal.name, () => showPreview(goal, true), "quiet");
         const heading = el("h4", goal.name);
         heading.dataset.icon = categoryIcons[category] || "map";
         count.dataset.icon = "users";
@@ -97,7 +160,7 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
         card.append(heading, el("p", goal.description, "map-description"), targetList(goal), count, explore);
         grid.append(card);
         const terms = [goal.name, goal.description, ...goal.targets.map((id) => skillNames.get(id))];
-        cards.set(goal.id, { card, count, search: terms.join(" ").toLowerCase() });
+        cards.set(goal.id, { card, count, explore, search: foldSearch(terms.join(" ")) });
       }
       section.append(name, grid);
       ui["map-directory-content"].append(section);
@@ -106,7 +169,8 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
   }
 
   function filterDirectory() {
-    const query = ui["map-search"].value.trim().toLowerCase();
+    const query = foldSearch(ui["map-search"].value.trim());
+    const terms = query ? query.split(/\s+/) : [];
     const category = ui["map-category"].value;
     let visible = 0;
     for (const group of groups) {
@@ -114,7 +178,7 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
       let groupCount = 0;
       for (const id of group.ids) {
         const { card, search } = cards.get(id);
-        card.hidden = !enabled || !search.includes(query);
+        card.hidden = !enabled || !terms.every((term) => search.includes(term));
         if (!card.hidden) groupCount++;
       }
       group.section.hidden = groupCount === 0;
@@ -139,8 +203,8 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
       ui["retry-map-counts"].hidden = false;
     }
     cards.forEach(({ count }, goalId) => { count.textContent = labelCount(goalId); });
-    if (picker.open && selectedGoal) {
-      picker.querySelector(".map-preview-count").textContent = labelCount(selectedGoal.id);
+    if (picker.open && previewGoal) {
+      picker.querySelector(".map-preview-count").textContent = labelCount(previewGoal.id);
     }
   }
 
@@ -262,7 +326,7 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
 
   function resetSession() {
     selectedGoal = undefined;
-    picker.close();
+    closePreview(false);
     account.close();
     resetAuthForm();
     ui["account-goal-note"].textContent = "";
@@ -326,10 +390,16 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
     }
   }
 
-  ui["close-map-preview"].addEventListener("click", () => picker.close());
+  ui["close-map-preview"].addEventListener("click", dismissPreview);
+  picker.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    dismissPreview();
+  });
   ui["save-map-choice"].addEventListener("click", () => {
-    const goal = selectedGoal;
-    picker.close();
+    const goal = previewGoal;
+    if (!goal) return;
+    closePreview(false);
+    leaveDirectory();
     saveMap(goal.id);
   });
   ui["open-account"].addEventListener("click", () => showAccount(undefined, false));
@@ -362,16 +432,26 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
     });
   }
   authForm.addEventListener("submit", submit);
-  ui["map-search"].addEventListener("input", filterDirectory);
-  ui["map-category"].addEventListener("change", filterDirectory);
+  function updateFilters() {
+    filterDirectory();
+    history.replaceState({ ...history.state, directory: true }, "", directoryUrl());
+  }
+  window.addEventListener("popstate", () => {
+    const params = new URLSearchParams(location.search);
+    if (picker.open || history.state?.directory || ["map", "q", "category"].some((key) => params.has(key))) {
+      restoreDirectory(true);
+    }
+  });
+  ui["map-search"].addEventListener("input", updateFilters);
+  ui["map-category"].addEventListener("change", updateFilters);
   ui["clear-map-filters"].addEventListener("click", () => {
     ui["map-search"].value = "";
     ui["map-category"].value = "";
-    filterDirectory();
+    updateFilters();
     ui["map-search"].focus();
   });
   ui["retry-map-counts"].addEventListener("click", refreshCounts);
   renderDirectory();
   filterDirectory();
-  return { refreshCounts, renderOwned, showAccount, resetSession, goal: (id) => goals.get(id) };
+  return { refreshCounts, renderOwned, showAccount, resetSession, restoreDirectory, leaveDirectory, goal: (id) => goals.get(id) };
 }

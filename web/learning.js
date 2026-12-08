@@ -64,7 +64,7 @@ function knowledgeForm(question, evidence, endpoint, fetchJson, onEvidence) {
       const prefix = result.correct ? "Correct." : "Try again.";
       feedback.textContent = prefix + " " + result.feedback;
       evidence.textContent = evidenceText(result.evidence);
-      onEvidence(result.evidence);
+      onEvidence(result.evidence, submit);
     } catch (error) {
       feedback.textContent = error.message;
     } finally {
@@ -162,7 +162,7 @@ export async function renderSkillLearning(
   skillId,
   {
     authenticated = false, fetchJson = fetchLearning, practiceDone = false, selfRatedLevel = null,
-    requestPractice, isCurrent = () => container.isConnected,
+    requestPractice, completePractice, onPassed, isCurrent = () => container.isConnected,
   } = {},
 ) {
   container.classList.add("learning-panel");
@@ -197,8 +197,28 @@ export async function renderSkillLearning(
       summary.append(evidence);
       if (authenticated) {
         const practice = requestPractice ? missedCheckPractice(resource, requestPractice, isCurrent) : null;
-        const update = (evidence) => practice?.syncEvidence(evidence);
-        section.append(knowledgeForm(question, evidence, endpoint + "/attempt", fetchJson, update));
+        const handoff = element("div");
+        handoff.className = "practice-handoff";
+        const message = element("p", practiceDone
+          ? "Your practice is already recorded for this station."
+          : "Check passed. Finish the practice above, then record completion to earn route XP.");
+        handoff.append(message);
+        const complete = completePractice?.();
+        if (complete) handoff.append(complete);
+        let passed = false;
+        const update = (saved, submit) => {
+          if (submit && saved?.passed) onPassed?.();
+          if (!isCurrent()) return;
+          practice?.syncEvidence(saved);
+          const justPassed = !passed && Boolean(saved?.passed);
+          passed = Boolean(saved?.passed);
+          handoff.hidden = !passed;
+          if (submit && justPassed && document.activeElement === document.body) {
+            (complete && !complete.disabled ? complete : message).focus();
+          }
+        };
+        message.tabIndex = -1;
+        section.append(knowledgeForm(question, evidence, endpoint + "/attempt", fetchJson, update), handoff);
         if (practice) section.append(practice.panel);
         update(result.evidence);
       }

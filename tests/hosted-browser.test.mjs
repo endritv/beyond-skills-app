@@ -381,6 +381,9 @@ test("map comparison is opt-in, counts accounts once and refreshes after practic
   const panel = page.locator("#rank-comparison");
   await panel.getByText("Compare your best score with other developers who join on this map.", { exact: true }).waitFor();
   assert.equal(await panel.locator("#standing-result").count(), 0);
+  await panel.getByText("How map comparison works", { exact: true }).press("Enter");
+  await panel.getByText(/A completed skill earns four points/).waitFor();
+  await panel.getByText(/A tie counts toward the group size/).waitFor();
   await button(panel, "Join map comparison").tap();
   await button(panel, "Leave map comparison").waitFor();
   const baseline = (await (await page.request.get(origin + endpoint)).json()).peer_count;
@@ -1563,6 +1566,60 @@ test("a missed check offers skill-specific fallback practice without changing ro
   assert.deepEqual(await (await page.request.get(path)).json(), before);
 });
 
+test("a learner can act on a quiz result and find it again after a replan", {
+  timeout: 45_000,
+  skip: !databaseUrl && !baseUrl,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: "reduce" });
+  page.setDefaultTimeout(8_000);
+  await seedCharacterAccount(page.request, origin, "Journal learner", "archivist-male");
+  await saveHostedFixture(page.request, origin, { goal_id: "inventory-api" });
+  await page.goto(origin);
+  await button(page, "Open " + inventory).tap();
+  const learning = page.locator("#quest-detail .learning-panel");
+  const grade = button(learning, "Check answer");
+  const hints = [];
+  for (const choice of ["The request method", "The response Content-Type header"]) {
+    await learning.getByRole("radio", { name: choice, exact: true }).check();
+    await grade.tap();
+    await learning.getByText(`Knowledge check: Not passed yet (${hints.length + 1} ${hints.length ? "attempts" : "attempt"})`, { exact: true }).waitFor();
+    hints.push(await learning.getByText(/^Try again\./).innerText());
+  }
+  assert.notEqual(hints[0], hints[1]);
+  await learning.getByRole("radio", { name: "The response status code", exact: true }).check();
+  await grade.press("Enter");
+  const complete = button(learning, "Record practice completion");
+  await complete.waitFor();
+  assert.equal(await page.locator("#quest-xp").innerText(), "0 XP");
+  await page.locator("#journal summary").click();
+  const passed = page.locator("#journal-passed-checks");
+  await passed.getByText("API", { exact: true }).waitFor();
+  assert.match(await passed.innerText(), /3 attempts/);
+  await complete.press("Enter");
+  await page.locator("#next-title").getByText("REST API", { exact: true }).waitFor();
+  assert.equal(await page.locator("#quest-xp").innerText(), "25 XP");
+  await page.locator("#quest-221").tap();
+  await button(page, "Undo completion for API").waitFor();
+  assert.equal(await complete.count(), 0);
+
+  await button(page, "Edit starting point").tap();
+  await page.getByLabel("Search skills").fill("API");
+  await button(page, "Exclude · API").tap();
+  await button(page, "Rebuild route").tap();
+  await page.locator("#quest-221").waitFor({ state: "detached" });
+  await page.reload();
+  await page.locator("#route-summary").getByText(inventory, { exact: true }).waitFor();
+  await page.locator("#journal summary").click();
+  await passed.getByText("API", { exact: true }).waitFor();
+  assert.match(await passed.innerText(), /3 attempts/);
+  assert.match(await page.locator("#journal-completed").innerText(), /Off this route/);
+  assert.equal(await page.locator("#quest-xp").innerText(), "0 XP");
+  await checkAccessibility(page);
+});
+
 test("registration validates confirmation in the browser and sends only account credentials", {
   timeout: 60_000,
   skip: !databaseUrl && !baseUrl ? "set TEST_DATABASE_URL or SWITCHYARD_TEST_URL for the account edition" : false,
@@ -1762,4 +1819,106 @@ test("the signed-out landing page lets keyboard and phone learners reach the map
   await checkAccessibility(mobile);
   await browseCta(mobile).tap();
   await directoryFocus(mobile);
+});
+
+test("directory search and public previews survive browser history and reload", {
+  timeout: 45_000,
+  skip: !databaseUrl && !baseUrl ? "set TEST_DATABASE_URL or SWITCHYARD_TEST_URL for the account edition" : false,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+  const page = await context.newPage();
+  const preview = page.locator("#map-preview");
+  const opener = button(page, "Explore Frontend Developer");
+  await page.goto(origin);
+  await page.getByLabel("Find a map").fill("REACT developer");
+  await page.getByLabel("Category").selectOption("Role");
+  await opener.waitFor();
+  await opener.press("Enter");
+  await preview.waitFor();
+  const share = new URL(await preview.getByRole("link", { name: "Map preview link" }).getAttribute("href"));
+  assert.equal(share.searchParams.get("map"), "frontend-developer");
+  assert.equal(share.searchParams.get("q"), "REACT developer");
+  assert.equal(share.searchParams.get("category"), "Role");
+  await page.goBack();
+  await preview.waitFor({ state: "hidden" });
+  assert.equal(await page.getByLabel("Find a map").inputValue(), "REACT developer");
+  assert.equal(await page.getByLabel("Category").inputValue(), "Role");
+  assert.equal(await opener.evaluate((element) => element === document.activeElement), true);
+  await page.goForward();
+  await preview.getByRole("heading", { name: "Frontend Developer", exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await preview.waitFor({ state: "hidden" });
+  await page.goForward();
+  await preview.waitFor();
+  await button(preview, "Close").click();
+  await preview.waitFor({ state: "hidden" });
+
+  const direct = await context.newPage();
+  await direct.goto(share.href);
+  const directPreview = direct.locator("#map-preview");
+  await directPreview.waitFor();
+  await direct.reload();
+  await directPreview.waitFor();
+  await button(directPreview, "Save this map").click();
+  await direct.locator("#account-goal-note").getByText(/Frontend Developer/).waitFor();
+  assert.equal(new URL(direct.url()).searchParams.has("map"), false);
+
+  const filteredOut = new URL(share);
+  filteredOut.searchParams.set("category", "Project");
+  filteredOut.searchParams.set("ref", "personal-bookmark");
+  await direct.goto(filteredOut.href);
+  await directPreview.waitFor();
+  const publicLink = await directPreview.getByRole("link", { name: "Map preview link" }).getAttribute("href");
+  assert.equal(new URL(publicLink).searchParams.has("ref"), false);
+  await button(directPreview, "Close").click();
+  await directPreview.waitFor({ state: "hidden" });
+  assert.equal(await direct.getByLabel("Category").inputValue(), "Project");
+  assert.equal(await direct.getByLabel("Find a map").evaluate((input) => input === document.activeElement), true);
+
+  const signedIn = await browser.newPage();
+  await seedCharacterAccount(signedIn.request, origin, "Directory learner", "archivist-female");
+  const response = await signedIn.request.post(origin + "/api/profiles", {
+    headers: { Origin: origin, "X-Switchyard-Request": "1" },
+    data: { name: "Remembered inventory", goal_id: "inventory-api", experience_years: 0, skills: [], added: [], excluded: [] },
+  });
+  assert.equal(response.status(), 201);
+  const route = await response.json();
+  await signedIn.addInitScript((id) => localStorage.setItem("switchyard.profile", id), route.id);
+  await signedIn.goto(share.href);
+  await signedIn.locator("#map-preview").waitFor();
+  await signedIn.reload();
+  await signedIn.locator("#map-preview").waitFor();
+  assert.equal(await signedIn.locator("#workspace").isVisible(), false);
+  await button(signedIn.locator("#map-preview"), "Save this map").click();
+  await signedIn.getByRole("heading", { name: "Starting point", exact: true }).waitFor();
+  assert.equal(await signedIn.getByLabel("Destination").inputValue(), "frontend-developer");
+
+  const unknown = new URL(origin);
+  unknown.searchParams.set("map", "unknown-map");
+  await signedIn.goto(unknown.href);
+  await signedIn.getByRole("heading", { name: "Learning maps", exact: true }).waitFor();
+  assert.equal(await signedIn.locator("#map-preview").isVisible(), false);
+  await signedIn.getByLabel("Find a map").fill("developer react");
+  await button(signedIn, "Explore Frontend Developer").waitFor();
+  await button(signedIn, "Saved routes").click();
+  await button(signedIn.locator("#developer-picker"), "Switch to Remembered inventory").click();
+  await signedIn.locator("#route-summary").getByText("Inventory API", { exact: true }).waitFor();
+  assert.equal(new URL(signedIn.url()).searchParams.has("q"), false);
+  await signedIn.reload();
+  await signedIn.locator("#route-summary").getByText("Inventory API", { exact: true }).waitFor();
+
+  const needsCharacter = await browser.newPage({ hasTouch: true });
+  const run = randomUUID();
+  assert.ok((await needsCharacter.request.post(origin + "/api/auth/register", {
+    headers: { Origin: origin, "X-Switchyard-Request": "1" },
+    data: { name: "First choice learner", email: "directory-" + run + "@example.test", password: run },
+  })).ok());
+  await needsCharacter.goto(share.href);
+  await button(needsCharacter.locator("#map-preview"), "Save this map").click();
+  await characterPicker(needsCharacter).getByRole("heading", { name: "Choose your character", exact: true }).waitFor();
+  await selectCharacter(needsCharacter, "archivist-female");
+  assert.equal(await needsCharacter.getByLabel("Destination").inputValue(), "frontend-developer");
 });

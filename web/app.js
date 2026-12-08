@@ -259,7 +259,7 @@ async function setupHosted(currentUser) {
   });
   accountUI = createAccountUI({
     ui, catalog, skillNames, request, saveMap: chooseHostedMap,
-    signedIn: acceptAccount, openRoute: switchDeveloper, renderCredentials: paintCredentials,
+    signedIn: acceptAccount, openRoute: switchDeveloper, openDirectory: showDirectory, renderCredentials: paintCredentials,
   });
   characterUI = createCharacterUI({
     ui, request, signOut, announce,
@@ -276,6 +276,7 @@ async function setupHosted(currentUser) {
   ui["new-developer"].textContent = "Browse maps";
   learning = import("/learning.js").catch(() => null);
   showDirectory(false);
+  const publicDirectory = accountUI.restoreDirectory();
   accountUI.refreshCounts();
   if (!user) {
     if (profileId) saveProfileID(null);
@@ -283,7 +284,7 @@ async function setupHosted(currentUser) {
     return;
   }
   refreshRoster();
-  requireCharacterContinuation(readPendingOnboardingGoal());
+  if (!publicDirectory) requireCharacterContinuation(readPendingOnboardingGoal());
 }
 
 function requireCharacterContinuation(goalId) {
@@ -359,6 +360,7 @@ function showDirectory(focus = true) {
 
 function showRoute() {
   if (!hosted) return;
+  accountUI.leaveDirectory();
   ui["map-directory"].hidden = true;
   ui.workspace.hidden = false;
 }
@@ -494,6 +496,17 @@ async function paintStation(container, step) {
     authenticated: Boolean(user), fetchJson: learningRequest, selfRatedLevel, practiceDone: step.done,
     isCurrent,
     requestPractice: () => request(profilePath(id) + "/coach?skill_id=" + encodeURIComponent(step.id), "POST"),
+    onPassed: () => {
+      if (generation === accountGeneration && snapshot && !ui.workspace.hidden) refreshJournal();
+    },
+    completePractice: step.done ? undefined : () => action(
+      "Record practice completion",
+      (event) => {
+        if (isCurrent()) updateProgress(step, event.currentTarget);
+      },
+      "main",
+      { id: "complete-checked-practice", "data-request": "", disabled: busy || conflict ? "" : undefined },
+    ),
   });
 }
 
@@ -884,6 +897,9 @@ function renderRoute() {
   ui["route-summary"].textContent = destination?.name || snapshot.profile.goal_id;
   const { steps, next_id: nextID } = snapshot;
   if (!steps.length) {
+    ui["route-progress"].append(el("div", { class: "progress-caption" },
+      el("span", {}, "Current route XP ", el("strong", { id: "quest-xp" }, "0 XP")),
+    ));
     ui["route-content"].append(el("div", { class: "empty route-empty" },
       el("h3", {}, "No practice steps on this route"),
       el("p", {}, "You can adjust your starting point, choose another destination, or add a skill."),
@@ -898,7 +914,7 @@ function renderRoute() {
     el("div", { class: "progress-caption" },
       el("span", {}, completed.length + " of " + steps.length + " complete"),
       el("span", {}, minutesLabel(totalMinutes) + " total practice"),
-      el("strong", { id: "quest-xp" }, xp + " XP"),
+      el("span", {}, "Current route XP ", el("strong", { id: "quest-xp" }, xp + " XP")),
     ),
     el("progress", { class: "sr-only", value: completed.length, max: steps.length, "aria-label": "Completed practice steps" }),
     el("div", { class: "progress-meter", "aria-hidden": "true" },
@@ -1200,7 +1216,7 @@ function renderRank() {
   );
   const peerCount = rank.peer_count;
   const missingPeers = Math.max(0, 5 - peerCount);
-  const focusedStanding = hosted && document.activeElement?.closest("#rank-comparison");
+  const focusedStanding = hosted && document.activeElement?.closest("#rank-comparison") && document.activeElement;
   const comparison = hosted ? standingPanel() : el("div", { id: "rank-comparison", class: "rank-comparison" },
     el("p", { class: "rank-label" }, "Peer comparison"),
     rank.ahead_percent === null
@@ -1211,7 +1227,7 @@ function renderRank() {
   );
   deck.dataset.tier = rank.tier.toLowerCase();
   deck.replaceChildren(identity, stats, comparison);
-  if (focusedStanding) comparison.querySelector("button")?.focus({ preventScroll: true });
+  if (focusedStanding && comparison.contains(focusedStanding)) focusedStanding.focus({ preventScroll: true });
 }
 
 function activeStanding() {
@@ -1224,7 +1240,10 @@ function activeStanding() {
 }
 
 function standingPanel() {
+  const state = activeStanding();
+  if (state?.panel) return state.panel;
   const panel = el("div", { id: "rank-comparison", class: "rank-comparison hosted-comparison" });
+  if (state) state.panel = panel;
   renderStanding(panel);
   return panel;
 }
@@ -1233,6 +1252,8 @@ function renderStanding(panel = document.getElementById("rank-comparison")) {
   if (!panel || !hosted) return;
   const state = activeStanding();
   const focused = panel.contains(document.activeElement);
+  const rules = panel.querySelector("details");
+  const rulesFocused = rules?.contains(document.activeElement);
   panel.replaceChildren(el("p", { class: "rank-label" }, "Map comparison"));
   const data = state?.data;
   if (state?.error) {
@@ -1258,9 +1279,16 @@ function renderStanding(panel = document.getElementById("rank-comparison")) {
       action("Leave map comparison", () => changeStanding(false), "quiet"),
     );
   }
+  panel.append(rules || el("details", { class: "comparison-rules" },
+    el("summary", {}, "How map comparison works"),
+    el("p", {}, "Each developer who joins counts once, using their best route on this map. You can leave at any time. Moving your last route to another map also takes you out of this comparison."),
+    el("p", {}, "A completed skill earns four points. Each saved skill rating adds one, two or three points for Familiar, Working or Confident. Completed skills still count if you remove them from the route."),
+    el("p", {}, "After five other developers join, you’ll see the percentage who scored below you. A tie counts toward the group size. Everyone’s individual score stays private."),
+  ));
   const button = panel.querySelector("button");
   if (button && state?.writing) button.setAttribute("aria-disabled", "true");
-  if (focused) button?.focus({ preventScroll: true });
+  if (rulesFocused) rules.querySelector("summary").focus({ preventScroll: true });
+  else if (focused) button?.focus({ preventScroll: true });
 }
 
 async function refreshStanding() {
@@ -1407,6 +1435,16 @@ function renderJournal() {
       Number.isNaN(date.getTime()) ? "" : el("time", { datetime: event.at }, activityDate.format(date)),
     );
   });
+  if (Array.isArray(journal.passed_checks)) {
+    const checks = journal.passed_checks.map(({ skill_id, attempts, passed_at }) =>
+      el("li", {},
+        el("strong", {}, skillNames.get(skill_id) || "Skill"),
+        el("span", {}, attempts + (attempts === 1 ? " attempt" : " attempts")),
+        el("time", { datetime: passed_at }, activityDate.format(new Date(passed_at))),
+      ),
+    );
+    container.append(journalSection("journal-passed-checks", "Passed knowledge checks", checks, "No knowledge checks passed yet.", true));
+  }
   container.append(
     journalSection("journal-completed", "Completed practice across destinations", completed, "No practice completed yet."),
     journalSection("journal-activity", "Recent activity", activity, "No dated activity recorded yet.", true),
@@ -1585,9 +1623,10 @@ function saveRoute(profile, button) {
   }, button);
 }
 
-function updateProgress(step) {
+function updateProgress(step, source) {
+  if (busy || conflict) return;
   const previous = snapshot;
-  const button = document.getElementById("progress-" + step.id);
+  const button = source || document.getElementById("progress-" + step.id);
   return mutation(
     () => request(profilePath() + "/progress", "PUT", {
       version: snapshot.version,
@@ -1605,7 +1644,12 @@ function updateProgress(step) {
     },
     button,
   ).then(() => {
-    if (ui.notice.hidden) document.getElementById("progress-" + step.id)?.focus();
+    if (!ui.notice.hidden || snapshot?.id !== previous.id) return;
+    if (source && document.activeElement === document.body && selectedId === step.id && snapshot !== previous) {
+      selectQuest(snapshot.next_id ?? step.id, "practice");
+    } else if (!source) {
+      document.getElementById("progress-" + step.id)?.focus();
+    }
   });
 }
 

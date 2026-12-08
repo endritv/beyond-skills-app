@@ -15,6 +15,8 @@ On 7 December, four workers reviewed the interface, progress calculations, coach
 
 All five core capabilities appear in the 62-second demo. The map comparison and personal credential editor have automated coverage and could use a short appearance in the video if those extensions are submitted for the tiebreaker. [Requirements and evidence](proxify-checklist.md)
 
+On 8 December the fixes above reached the learner walkthrough. Searching for “React developer” under Roles returned Frontend Developer and Full-Stack Developer. On Inventory API, two misses produced different hints. Passing on attempt three kept XP at zero until the learner recorded practice. That earned 25 XP and unlocked REST API. After excluding API and reloading, the journal still showed the pass and all three attempts. [Acceptance cases](spec.md#from-the-first-search-to-a-completed-exercise)
+
 ## Original learner walkthrough
 
 The measurements below are the baseline from the review. The [returning-to-practice specification](spec.md#returning-to-practice) records the five changes implemented from it, including the starting-skills preview.

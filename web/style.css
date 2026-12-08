@@ -902,6 +902,10 @@ body[data-scenery-motion="playing"] :is(.hero-effects span, .pixel-backdrop span
 .station-evidence { margin-top: 1rem; color: #eadbc7; font-size: .8rem; }
 .station-evidence progress { display: block; height: .46rem; width: 100%; margin-top: .35rem; accent-color: var(--signal); }
 .station-learning { margin-top: .85rem; }
+.practice-handoff { margin-top: .75rem; padding: .65rem .8rem; border-inline-start: 2px solid var(--signal); }
+.practice-handoff .button { margin-top: .4rem; }
+.comparison-rules { margin-top: .5rem; }
+.comparison-rules summary { cursor: pointer; font-size: .8rem; }
 .learning-panel { font-size: .86rem; overflow-wrap: anywhere; }
 .learning-panel a { color: #ffdc9b; text-underline-offset: .18em; }
 .learning-panel h3 { margin-block: .55rem .25rem; }
