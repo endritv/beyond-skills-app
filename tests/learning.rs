@@ -1,4 +1,7 @@
-use std::{collections::BTreeMap, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Duration,
+};
 
 use axum::{
     Router,
@@ -102,6 +105,22 @@ async fn verify_catalog_materials(app: &Router, pool: &PgPool) {
             }
         }
         assert!(has_check, "Missing a knowledge check on {}", goal["id"]);
+    }
+
+    let quizzes = sqlx::query_as::<_, (i64, i16, i32, Vec<Option<String>>)>(
+        "SELECT skill_id, correct_choice, cardinality(choices), wrong_choice_feedback
+         FROM learning_lessons JOIN learning_check_practice USING (skill_id)",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(quizzes.len(), 24);
+    for (skill_id, correct, count, feedback) in quizzes {
+        assert_eq!(feedback.len(), count as usize, "skill {skill_id}");
+        assert!(feedback[correct as usize].is_none(), "skill {skill_id}");
+        let wrong = feedback.into_iter().flatten().collect::<BTreeSet<_>>();
+        assert_eq!(wrong.len(), count as usize - 1, "skill {skill_id}");
+        assert!(wrong.iter().all(|hint| !hint.trim().is_empty()));
     }
 }
 
@@ -305,7 +324,39 @@ async fn hosted_learning_is_graded_persisted_and_account_scoped() {
     assert_eq!(guest.0, StatusCode::OK);
     assert_eq!(guest.2["lesson"]["resource"]["publisher"], "MDN");
     assert!(guest.2["evidence"].is_null());
-    assert!(guest.2["lesson"]["question"].get("correct").is_none());
+    let question = guest.2["lesson"]["question"].as_object().unwrap();
+    assert_eq!(
+        question.keys().map(String::as_str).collect::<BTreeSet<_>>(),
+        BTreeSet::from(["prompt", "choices"])
+    );
+    for (choice, feedback) in [
+        (
+            0,
+            "The method describes what the client asks the server to do. The result comes back in the response.",
+        ),
+        (
+            1,
+            "Content-Type describes how to interpret the response body. A JSON response can carry either a found item or an error.",
+        ),
+    ] {
+        let (status, _, attempt) = send(
+            &app,
+            "POST",
+            "/api/learning/skills/221/attempt",
+            Some(&first),
+            json!({ "choice": choice }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            attempt,
+            json!({
+                "correct": false,
+                "feedback": feedback,
+                "evidence": { "attempts": choice + 1, "passed": false }
+            })
+        );
+    }
     assert_eq!(
         send(&app, "POST", ATTEMPT, None, json!({ "choice": 1 }))
             .await
@@ -325,6 +376,10 @@ async fn hosted_learning_is_graded_persisted_and_account_scoped() {
     assert_eq!(wrong.0, StatusCode::OK, "{}", wrong.2);
     assert_eq!(right.0, StatusCode::OK, "{}", right.2);
     assert_eq!(wrong.2["correct"], false);
+    assert_eq!(
+        wrong.2["feedback"],
+        "A placeholder can disappear when someone types. Look for a label that stays associated with the field."
+    );
     assert_eq!(right.2["correct"], true);
     let persisted = send(&app, "GET", HTML, Some(&first), Value::Null).await.2;
     assert_eq!(
@@ -406,6 +461,23 @@ async fn hosted_learning_is_graded_persisted_and_account_scoped() {
     assert_eq!(
         after_restart.2["lesson"]["resource"]["title"],
         "Updated title"
+    );
+    let (status, _, wrong) = send(
+        &restarted,
+        "POST",
+        &format!("{fixture_path}/attempt"),
+        Some(&first),
+        json!({ "choice": 0 }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        wrong,
+        json!({
+            "correct": false,
+            "feedback": "Review the resource and try another answer.",
+            "evidence": { "attempts": 1, "passed": false }
+        })
     );
     let grade = send(
         &restarted,

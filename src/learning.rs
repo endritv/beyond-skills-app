@@ -223,17 +223,18 @@ async fn attempt(
 ) -> Result<Response, LearningError> {
     let id = skill_id(&path)?;
     let Json(answer) = body?;
-    let (choice_count, correct_choice, explanation) = sqlx::query_as::<_, (i32, i16, String)>(
-        "SELECT cardinality(choices), correct_choice, explanation
+    let (choice_count, correct_choice, explanation, wrong_choice_feedback) =
+        sqlx::query_as::<_, (i32, i16, String, Option<Vec<Option<String>>>)>(
+            "SELECT cardinality(choices), correct_choice, explanation, wrong_choice_feedback
          FROM learning_lessons WHERE skill_id = $1 AND question_prompt IS NOT NULL",
-    )
-    .bind(i64::from(id))
-    .fetch_optional(&state.pool)
-    .await?
-    .ok_or(LearningError(
-        StatusCode::NOT_FOUND,
-        "No knowledge check is available.",
-    ))?;
+        )
+        .bind(i64::from(id))
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or(LearningError(
+            StatusCode::NOT_FOUND,
+            "No knowledge check is available.",
+        ))?;
     if answer.choice >= choice_count as usize {
         return Err(LearningError(
             StatusCode::BAD_REQUEST,
@@ -244,7 +245,10 @@ async fn attempt(
     let feedback = if correct {
         explanation
     } else {
-        "Review the resource and try another answer.".into()
+        wrong_choice_feedback
+            .and_then(|choices| choices.into_iter().nth(answer.choice).flatten())
+            .filter(|hint| !hint.trim().is_empty())
+            .unwrap_or_else(|| "Review the resource and try another answer.".into())
     };
     let evidence = sqlx::query_as::<_, (i64, bool)>(
         "INSERT INTO learning_evidence (account_id, skill_id, attempts, passed_at)
