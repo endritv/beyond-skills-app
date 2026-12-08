@@ -329,13 +329,16 @@ fn random_token() -> Result<String, AuthError> {
     OsRng
         .try_fill_bytes(&mut bytes)
         .map_err(|_| unavailable())?;
-    Ok(bytes
-        .iter()
-        .fold(String::with_capacity(64), |mut token, byte| {
-            use std::fmt::Write;
-            let _ = write!(token, "{byte:02x}");
-            token
-        }))
+    Ok(hex_string(&bytes))
+}
+
+fn hex_string(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut encoded = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(&mut encoded, "{byte:02x}").expect("writing to a String cannot fail");
+    }
+    encoded
 }
 
 impl<S> FromRequestParts<S> for User
