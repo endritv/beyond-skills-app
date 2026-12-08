@@ -212,6 +212,7 @@ export async function renderSkillLearning(
           practice?.syncEvidence(saved);
           const justPassed = !passed && Boolean(saved?.passed);
           passed = Boolean(saved?.passed);
+          evidence.classList.toggle("knowledge-stamp", passed);
           handoff.hidden = !passed;
           if (submit && justPassed && document.activeElement === document.body) {
             (complete && !complete.disabled ? complete : message).focus();

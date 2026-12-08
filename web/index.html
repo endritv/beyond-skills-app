@@ -220,26 +220,30 @@
           <input id="account-name" name="name" autocomplete="name" aria-describedby="account-name-error" disabled>
           <p id="account-name-error" class="auth-field-error" aria-live="polite"></p>
         </div>
-        <div class="field">
+        <div class="field" id="account-email-field">
           <label for="account-email">Email</label>
           <input id="account-email" name="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="account-email-error" required>
           <p id="account-email-error" class="auth-field-error" aria-live="polite"></p>
         </div>
-        <div class="field">
+        <div class="field" id="account-password-field">
           <label for="account-password">Password</label>
           <input id="account-password" name="password" type="password" autocomplete="current-password" aria-describedby="account-password-error" required>
-          <p id="account-password-hint" class="auth-field-hint" hidden>Use 12 to 128 characters.</p>
           <p id="account-password-error" class="auth-field-error" aria-live="polite"></p>
         </div>
         <div class="field" id="account-confirm-password-field" hidden>
           <label for="account-confirm-password">Confirm password</label>
-          <input id="account-confirm-password" type="password" autocomplete="new-password" aria-describedby="account-confirm-password-error" disabled>
+          <input id="account-confirm-password" name="password_confirmation" type="password" autocomplete="new-password" aria-describedby="account-confirm-password-error" disabled>
           <p id="account-confirm-password-error" class="auth-field-error" aria-live="polite"></p>
         </div>
         <p id="account-error" class="account-error" role="alert" hidden></p>
+        <p id="account-message" class="account-message" role="status" hidden></p>
         <div class="form-actions">
           <button type="submit" class="button button-main" id="account-submit" data-icon="login">Sign in</button>
           <button type="button" class="button button-quiet" id="account-mode">Create an account</button>
+        </div>
+        <div class="auth-recovery-actions">
+          <button type="button" class="button button-quiet" id="account-forgot" hidden>Forgot password?</button>
+          <button type="button" class="button button-quiet" id="account-back-to-sign-in" hidden>Back to sign in</button>
         </div>
       </form>
     </dialog>

@@ -4,8 +4,8 @@
 
 From the landing page, go straight to the map directory and explore a destination before creating an account. The header gives returning learners a direct sign-in. The footer links to the project and the top of the page. Keyboard navigation and reduced-motion preferences apply throughout.
 
-1. Explore a map in the public directory, then choose **Save this map**. The preview lists its target skills and the number of accounts with a route saved for that destination.
-2. Sign in or create an account with a display name and email. For registration, enter a password of 12 to 128 characters and confirm it. A field with a problem explains what to fix. A mismatched confirmation keeps the form open. Switchyard keeps the map you chose while you sign in.
+1. Explore a map in the public directory. The preview shows who has saved it, the target skills and estimated practice time. Open **Try starting skills** and rate a skill to see how the stops and minutes change. Choose **Save this map** to keep those ratings.
+2. Sign in or create an account with a display name and email. Enter your password twice. If you submit an incomplete form, the first field needing attention gets focus and each error appears beside its field. Switchyard keeps the map you chose while you sign in.
 3. If your account has no character, the picker names the map you are saving. Preview a character and confirm it. The starting-point editor then opens on the map you picked. Record your experience and known skills, then choose **Build route**.
 
 Try searching for **React developer** under Roles. Frontend Developer matches because its title includes “developer” and one of its target skills is React. Open the preview and use **Map preview link** to share the public destination. Back takes you to the same filters and returns keyboard focus to the map you opened.
@@ -15,6 +15,8 @@ A returning account without a saved character sees the same picker. With no pend
 ## Return to practice or start another map
 
 On a saved route, phone users can choose **Continue practice** to open the first unfinished station. Focus lands on the exercise and the next Tab reaches its completion control. After a missed check, choose **Get practice for this check** for a task on that topic. Returning to the station restores the offer until you pass. You can still review a fully completed route.
+
+On the railway, larger stations mark target skills and smaller stops mark prerequisites. The amber signal and your character show the next stop. Finishing practice moves the character. Passing a check stamps that skill while your character stays put. Reduced motion shows the new position immediately.
 
 Each wrong choice on a seeded check has a hint about that answer. When you pass, finish the exercise and choose **Record practice completion** to earn the station's XP. Find your passed checks in **Skill journal**, including checks from skills that a later route edit removed. **Current route XP** counts completed stations on the route you are viewing.
 
@@ -75,9 +77,9 @@ From a saved route, a learner can opt into a score comparison with other partici
 |---|---|---|
 | Weekly practice budget | Enter minutes available this week, split a long station into sessions and resume after a missed day. | The next session fits the budget and rescheduling preserves completed work. |
 | Evidence attached to a skill | Add a link to a public example with a note about what it demonstrates. | It follows the skill across maps and is visible only to its owner until deliberately shared. |
-| Account recovery | Request a one-time reset link and revoke prior sessions after setting a new password. | Delivery, expiry, links used twice and account enumeration have acceptance tests against a test mail service. |
 
-The current release already supports reading material, graded practice checks, two curated credential tracks, personal credentials and saved milestones. These follow-ups extend those records when learners need scheduling, evidence sharing, more issuers or account recovery.
+
+The current release already supports reading material, graded practice checks, two curated credential tracks, personal credentials and saved milestones. These follow-ups extend those records when learners need scheduling, evidence sharing, more issuers.
 
 ## Standing and learning endpoints
 

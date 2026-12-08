@@ -1,4 +1,4 @@
-export function createCharacterUI({ ui, request, switchDeveloper, signOut, announce, onSaved }) {
+export function createCharacterUI({ ui, request, switchDeveloper, signOut, announce, onSaved, onIdentity }) {
   const dialog = ui["character-picker"];
   const form = ui["character-form"];
   const choices = ui["character-choices"];
@@ -21,17 +21,22 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
     return "/characters/" + encodeURIComponent(choice.id) + ".webp";
   }
 
+  function identity() {
+    const choice = data?.choices.find(({ id }) => id === data.selected_id);
+    if (choice) return { src: portraitPath(choice), name: choice.archetype + ", " + choice.variant };
+  }
+
   function renderIdentity() {
     const avatar = ui["character-avatar"];
     const portrait = ui["character-avatar-frame"];
     const rank = ui["character-rank"];
-    const choice = data?.choices.find(({ id }) => id === data.selected_id);
+    const choice = identity();
     portrait.hidden = !choice;
     rank.hidden = !choice;
     ui["open-character-picker"].hidden = !choice;
     if (choice) {
-      avatar.src = portraitPath(choice);
-      avatar.alt = choice.archetype + ", " + choice.variant;
+      avatar.src = choice.src;
+      avatar.alt = choice.name;
       portrait.dataset.tier = data.rank.tier.toLowerCase();
       rank.textContent = "Account rank: " + data.rank.tier;
     } else {
@@ -40,6 +45,7 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
       delete portrait.dataset.tier;
       rank.textContent = "";
     }
+    onIdentity?.();
   }
 
   function renderSelection() {
@@ -305,5 +311,5 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
   ui["switch-character-account"].addEventListener("click", switchDeveloper);
   ui["character-sign-out"].addEventListener("click", signOut);
 
-  return { available, requireCharacter, refresh, reset, setAccountBusy };
+  return { available, identity, requireCharacter, refresh, reset, setAccountBusy };
 }

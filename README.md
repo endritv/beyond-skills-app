@@ -20,6 +20,10 @@ Open [Switchyard’s map directory](http://127.0.0.1:3108). Explore a map, choos
 
 Choose a Cartographer, Mechanist, Signal Keeper or Archivist. Each has a male and a female portrait. Your character appears beside your name. Each rank has a different setting and frame, from a quiet rail siding at Common to a railway under the aurora at Mythic. Your highest-scoring saved route sets the rank. At Epic your character puts on a veteran uniform and keeps the same face and hair. Open **Change character** to see your points or pick a new portrait. Your skills and practice stay with your account. [Character selection and recovery](docs/hosted-journeys.md#choose-or-change-your-character) · [See one character at all six ranks](docs/character-ranks.webp) · [See the eight veteran portraits](docs/characters.webp)
 
+Try a map before creating an account. Open **Inventory API**, choose **Try starting skills**, then mark SQL as familiar. The preview shows the practice time and stops that still apply to you. Choose **Save this map** to carry your starting skills through signup. Your character moves along the saved route as you record practice.
+
+Lost access? Select **Forgot password** on the sign-in form. In local Compose the message arrives in [the development inbox](http://127.0.0.1:8125). [Configure reset email for a deployment](docs/deployment.md#password-reset-email).
+
 Use **Pause scenery** on the landing page or **Pause background motion** in the footer to stop the moving pixels. Switchyard remembers that choice in this browser and also honors your device’s reduced-motion setting. The train artwork and [Pixelarticons](web/icons-LICENSE.txt) ship with the app.
 
 On a shared browser, choose **Switch developer** and sign in with the next developer’s email and password. Their registered name appears in the header and **Saved routes** shows their maps. Cancelling or entering an incorrect password keeps your current account open.

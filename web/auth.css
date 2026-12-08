@@ -21,23 +21,34 @@
 
 #account-dialog .field + .field { margin-top: .75rem; }
 
-.auth-dialog .auth-field-error,
-.auth-dialog .auth-field-hint {
+.auth-dialog .auth-field-error {
   font-size: .84rem;
   line-height: 1.4;
 }
 
 .auth-dialog .auth-field-error,
 .auth-dialog .account-error { color: #ffd0be; }
-.auth-dialog .auth-field-error:not(:empty),
-.auth-dialog .auth-field-hint { margin-top: .28rem; }
-.auth-dialog .auth-field-hint { color: var(--muted); }
+.auth-dialog .auth-field-error:not(:empty) { margin-top: .28rem; }
 .auth-dialog input[aria-invalid="true"] { border-color: #ffd0be; }
 
 .auth-dialog .account-error {
   padding: .5rem .65rem;
   border-inline-start: 2px solid #ffd0be;
 }
+
+.auth-dialog .account-message {
+  padding: .5rem .65rem;
+  border-inline-start: 2px solid var(--signal);
+  overflow-wrap: anywhere;
+}
+
+.auth-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: .65rem;
+}
+
+.auth-recovery-actions:has(> button:not([hidden])) { margin-top: .4rem; }
 
 .auth-dialog .form-actions {
   display: grid;
@@ -49,6 +60,7 @@
 }
 
 .auth-dialog .form-actions:has(#account-mode[hidden]) { grid-template-columns: minmax(0, 1fr); }
+.auth-dialog .form-actions:not(:has(> button:not([hidden]))) { display: none; }
 .auth-dialog #account-mode { white-space: normal; }
 .auth-dialog button { min-height: 40px; }
 

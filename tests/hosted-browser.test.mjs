@@ -59,7 +59,7 @@ async function expectCount(page, expected) {
 
 async function startMap(page, name = inventory, target = "PostgreSQL") {
   await button(page, "Explore " + name).tap();
-  await page.locator("#map-preview").getByText(target, { exact: true }).waitFor();
+  await page.getByRole("dialog").getByRole("list", { name: "Target skills at working level" }).getByText(target, { exact: true }).waitFor();
   await button(page, "Save this map").tap();
 }
 
@@ -105,6 +105,110 @@ async function login(page, account) {
   await page.locator("#active-developer").getByText(account.name, { exact: true }).waitFor();
 }
 
+test("a playable preview ignores stale ratings and carries the chosen draft through signup", {
+  timeout: 55_000,
+  skip: !databaseUrl && !baseUrl ? "set TEST_DATABASE_URL or SWITCHYARD_TEST_URL for the account edition" : false,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 780 }, hasTouch: true, reducedMotion: "reduce" });
+  page.setDefaultTimeout(8_000);
+  const preview = page.locator("#map-preview");
+  const stops = preview.locator(".preview-route li");
+  const sql = preview.locator(".preview-route").getByText("SQL", { exact: true });
+  const postgres = preview.locator(".preview-route").getByText("PostgreSQL", { exact: true });
+  const knownSql = preview.getByRole("checkbox", { name: "Know SQL", exact: true });
+  const accountForm = page.locator("#account-dialog");
+  const parkResponse = Promise.withResolvers();
+  const releaseResponse = Promise.withResolvers();
+  const userId = randomUUID();
+  t.after(() => releaseResponse.resolve());
+
+  async function explore() {
+    await button(page, "Explore Inventory API").tap();
+    await preview.getByRole("heading", { name: "Practice route", exact: true }).waitFor();
+    await sql.waitFor();
+    await preview.getByText("Try starting skills", { exact: true }).tap();
+    await knownSql.waitFor();
+    assert.equal(await knownSql.isChecked(), false);
+  }
+
+  await page.goto(origin);
+  await explore();
+  const baseline = await stops.allTextContents();
+  assert.equal(baseline.length, 7);
+  const timeLabel = preview.getByRole("status").filter({ hasText: /min total/ });
+  const baselineTime = await timeLabel.textContent();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  const previewPath = "**/api/maps/inventory-api/preview";
+  let heldSqlResponse = false;
+  const intercept = async (route) => {
+    const { skills } = route.request().postDataJSON();
+    if (skills.length !== 1 || heldSqlResponse) return route.continue();
+    heldSqlResponse = true;
+    const response = await route.fetch();
+    parkResponse.resolve();
+    await releaseResponse.promise;
+    await route.fulfill({ response });
+  };
+  await page.route(previewPath, intercept);
+  await knownSql.check();
+  await parkResponse.promise;
+  await knownSql.uncheck();
+  await timeLabel.waitFor();
+  const stale = page.waitForResponse((response) => response.url().endsWith("/maps/inventory-api/preview") &&
+    response.request().postDataJSON().skills.length === 1);
+  releaseResponse.resolve();
+  await (await stale).finished();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.deepEqual(await stops.allTextContents(), baseline);
+  assert.equal(await timeLabel.textContent(), baselineTime);
+  await page.unroute(previewPath, intercept);
+
+  await knownSql.check();
+  await sql.waitFor({ state: "detached" });
+  await postgres.waitFor();
+  assert.equal(await stops.count(), baseline.length - 1);
+  assert.notEqual(await timeLabel.textContent(), baselineTime);
+  assert.equal(new URL(page.url()).searchParams.has("skills"), false);
+  await button(preview, "Save this map").tap();
+  await accountForm.waitFor();
+  await button(accountForm, "Close").tap();
+  await accountForm.waitFor({ state: "hidden" });
+  await page.waitForFunction(() => sessionStorage.getItem("switchyard.character-pending-map") === null);
+  await page.reload();
+  await button(page, "Explore Inventory API").waitFor();
+  assert.equal(await accountForm.isVisible(), false);
+
+  await explore();
+  await knownSql.check();
+  await sql.waitFor({ state: "detached" });
+  await button(preview, "Save this map").tap();
+  await accountForm.waitFor();
+  await page.reload();
+  await accountForm.waitFor();
+  await submitRegistration(page, { name: "Preview learner", email: "preview-" + userId + "@example.test", password: userId });
+  await characterPicker(page).waitFor();
+  await page.reload();
+  await selectCharacter(page, "archivist-female");
+  const sqlLevel = page.getByLabel("SQL level", { exact: true });
+  await sqlLevel.waitFor();
+  assert.equal(await sqlLevel.inputValue(), "1");
+  assert.equal(await page.getByLabel("Destination").inputValue(), "inventory-api");
+  await page.reload();
+  await sqlLevel.waitFor();
+  assert.equal(await sqlLevel.inputValue(), "1");
+  const profileCreated = page.waitForResponse((response) =>
+    response.url() === origin + "/api/profiles" && response.request().method() === "POST");
+  await button(page, "Build route").tap();
+  const saved = await (await profileCreated).json();
+  assert.deepEqual(saved.profile.skills, [{ id: 92, level: 1 }]);
+  assert.ok(saved.steps.every((step) => !step.done));
+  assert.ok(saved.steps.some((step) => step.id === 14));
+  assert.ok(saved.steps.every((step) => step.id !== 92));
+});
+
 test("undoing the station that earned Epic restores the same character in Rare gear", {
   skip: !databaseUrl && !baseUrl,
 }, async (t) => {
@@ -116,7 +220,7 @@ test("undoing the station that earned Epic restores the same character in Rare g
   const run = randomUUID();
   const headers = { Origin: origin, "X-Switchyard-Request": "1" };
   assert.ok((await page.request.post(origin + "/api/auth/register", { headers,
-    data: { name: "Workshop learner", email: run + "@example.test", password: run },
+    data: { name: "Workshop learner", email: run + "@example.test", password: run, password_confirmation: run },
   })).ok());
   assert.ok((await page.request.put(origin + "/api/character", { headers, data: { character_id: "mechanist-female" } })).ok());
   const catalog = await (await page.request.get(origin + "/api/catalog")).json();
@@ -393,7 +497,7 @@ test("map comparison is opt-in, counts accounts once and refreshes after practic
       const peer = await request.newContext({ baseURL: origin, extraHTTPHeaders: headers });
       enrolled.push(peer);
       const registered = await peer.post("/api/auth/register", {
-        data: { ...account, email: "peer-" + index + "-" + run + "@example.test" },
+        data: { ...account, password_confirmation: account.password, email: "peer-" + index + "-" + run + "@example.test" },
       });
       assert.ok(registered.ok());
       const levels = score === 6 ? [3, 3] : score === 4 ? [2, 2] : [];
@@ -711,7 +815,7 @@ test("a returning account with a saved route and no prior portrait completes onb
   t.after(() => api.dispose());
   const run = randomUUID();
   const account = { name: "Returning " + run.slice(0, 6), email: "returning-" + run + "@example.test", password: run };
-  assert.ok((await api.post("/api/auth/register", { data: account })).ok());
+  assert.ok((await api.post("/api/auth/register", { data: { ...account, password_confirmation: account.password } })).ok());
   const catalog = await api.get("/api/catalog");
   assert.ok(catalog.ok());
   const skills = (await catalog.json()).skills.slice(0, 25).map(({ id }) => ({ id, level: 3 }));
@@ -768,7 +872,7 @@ test("all ranked character renders preserve the starting face and hair with six 
   const run = randomUUID();
   assert.ok((await page.request.post(origin + "/api/auth/register", {
     headers,
-    data: { name: "Rank rendering", email: "rank-rendering-" + run + "@example.test", password: run },
+    data: { name: "Rank rendering", email: "rank-rendering-" + run + "@example.test", password: run, password_confirmation: run },
   })).ok());
   assert.ok((await page.request.put(origin + "/api/character", {
     headers,
@@ -1106,7 +1210,7 @@ async function seedCharacterAccount(api, origin, label, character) {
   const run = randomUUID();
   const account = { name: label, email: "character-" + run + "@example.test", password: run };
   const headers = { Origin: origin, "X-Switchyard-Request": "1" };
-  assert.ok((await api.post(origin + "/api/auth/register", { headers, data: account })).ok());
+  assert.ok((await api.post(origin + "/api/auth/register", { headers, data: { ...account, password_confirmation: account.password } })).ok());
   assert.ok((await api.put(origin + "/api/character", { headers, data: { character_id: character } })).ok());
   return account;
 }
@@ -1621,7 +1725,7 @@ test("a learner can act on a quiz result and find it again after a replan", {
   await checkAccessibility(page);
 });
 
-test("registration validates confirmation in the browser and sends only account credentials", {
+test("registration validates all fields together and submits password confirmation", {
   timeout: 60_000,
   skip: !databaseUrl && !baseUrl ? "set TEST_DATABASE_URL or SWITCHYARD_TEST_URL for the account edition" : false,
 }, async (t) => {
@@ -1659,7 +1763,19 @@ test("registration validates confirmation in the browser and sends only account 
   assert.equal(await confirmation.getAttribute("autocomplete"), "new-password");
   assert.equal(await confirmation.evaluate(element => element.required), true);
   assert.equal(await name.evaluate(element => element === document.activeElement), true);
+  await name.press("Tab");
+  assert.equal(await dialog.locator("[aria-invalid=true]").count(), 0);
+  assert.equal(await dialog.getByText(/Use a password of/).isVisible(), false);
   await checkAccessibility(page);
+
+  await registerButton.press("Enter");
+  await dialog.getByText("Enter your display name.", { exact: true }).waitFor();
+  await dialog.getByText("Enter your email address.", { exact: true }).waitFor();
+  await dialog.getByText("Enter your password.", { exact: true }).waitFor();
+  await confirmationError.getByText("Confirm your password.", { exact: true }).waitFor();
+  assert.equal(await dialog.locator("[aria-invalid=true]").count(), 4);
+  assert.equal(await name.evaluate(element => element === document.activeElement), true);
+  assert.equal(requests.length, 0);
 
   await name.fill(account.name);
   await email.fill("missing-at-sign");
@@ -1698,12 +1814,20 @@ test("registration validates confirmation in the browser and sends only account 
   assert.equal(await name.inputValue(), "");
   assert.equal(await confirmationError.isVisible(), false);
   assert.match(await registrationHint.innerText(), /Inventory API/);
+  await fillRegistration(page, { ...account, email: other.email });
+  await confirmation.press("Enter");
+  await dialog.getByText("An account already uses this email address.", { exact: true }).waitFor();
+  assert.equal(await email.getAttribute("aria-invalid"), "true");
+  assert.equal(await email.evaluate(element => element === document.activeElement), true);
   await fillRegistration(page, account);
   await confirmation.press("Enter");
   await selectCharacter(page, "cartographer-female");
   await page.getByRole("heading", { name: "Starting point", exact: true }).waitFor();
   assert.equal(await page.getByLabel("Destination").inputValue(), "inventory-api");
-  assert.deepEqual(requests, [{ pathname: "/api/auth/register", data: account }]);
+  assert.deepEqual(requests, [
+    { pathname: "/api/auth/register", data: { ...account, email: other.email, password_confirmation: account.password } },
+    { pathname: "/api/auth/register", data: { ...account, password_confirmation: account.password } },
+  ]);
 
   await button(page, "Sign out").tap();
   await page.locator("#open-account").tap();
@@ -1721,10 +1845,73 @@ test("registration validates confirmation in the browser and sends only account 
   await login(page, other);
   await portrait(page, "Archivist, Female").waitFor();
   assert.deepEqual(requests, [
-    { pathname: "/api/auth/register", data: account },
+    { pathname: "/api/auth/register", data: { ...account, email: other.email, password_confirmation: account.password } },
+    { pathname: "/api/auth/register", data: { ...account, password_confirmation: account.password } },
     { pathname: "/api/auth/login", data: { email: account.email, password: account.password } },
     { pathname: "/api/auth/login", data: { email: other.email, password: other.password } },
   ]);
+});
+
+test("an expired reset link is cleared from the URL and offers a fresh request", {
+  timeout: 30_000,
+  skip: !databaseUrl && !baseUrl ? "set TEST_DATABASE_URL or SWITCHYARD_TEST_URL for the account edition" : false,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 320, height: 780 }, hasTouch: true });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8_000);
+  const token = randomUUID().replaceAll("-", "") + randomUUID().replaceAll("-", "");
+  await page.goto(origin + "/?q=inventory#reset-password=" + token);
+  const dialog = page.locator("#account-dialog");
+  await dialog.getByRole("heading", { name: "Choose a new password", exact: true }).waitFor();
+  assert.equal(new URL(page.url()).hash, "");
+  assert.equal(new URL(page.url()).searchParams.get("q"), "inventory");
+  assert.equal(await dialog.getByText(token).count(), 0);
+  assert.equal(await dialog.getByLabel("Email", { exact: true }).isVisible(), false);
+
+  const password = dialog.getByLabel("Password", { exact: true });
+  const confirm = dialog.getByLabel("Confirm password", { exact: true });
+  await password.fill("rail 123");
+  await confirm.fill("rail 123");
+  const [reset] = await Promise.all([
+    page.waitForResponse(origin + "/api/auth/reset-password"),
+    confirm.press("Enter"),
+  ]);
+  assert.equal(reset.status(), 422);
+  assert.deepEqual(reset.request().postDataJSON(),
+    { token, password: "rail 123", password_confirmation: "rail 123" });
+  await dialog.getByText("This password reset link is invalid or expired. Request a new link.", { exact: true }).waitFor();
+  assert.equal(await password.isVisible(), false);
+  const fresh = button(dialog, "Request a new reset link");
+  assert.ok(await fresh.evaluate(element => element === document.activeElement));
+  await fresh.press("Enter");
+  await dialog.getByRole("heading", { name: "Reset your password", exact: true }).waitFor();
+  assert.equal(await dialog.getByLabel("Email", { exact: true }).inputValue(), "");
+  assert.equal(await password.inputValue(), "");
+  assert.equal((await (await page.request.get(origin + "/api/auth/me")).json()).user, null);
+
+  await dialog.getByLabel("Email", { exact: true }).fill("learner@example.com");
+  const nextToken = randomUUID().replaceAll("-", "") + randomUUID().replaceAll("-", "");
+  await page.evaluate(token => {
+    window.sameDocumentResetTest = true;
+    location.hash = "reset-password=" + token;
+  }, nextToken);
+  await dialog.getByRole("heading", { name: "Choose a new password", exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.sameDocumentResetTest), true);
+  assert.equal(new URL(page.url()).hash, "");
+  assert.equal(new URL(page.url()).searchParams.get("q"), "inventory");
+  assert.equal(await dialog.getByLabel("Email", { exact: true }).inputValue(), "");
+  assert.equal(await password.inputValue(), "");
+  await password.fill("rail 456");
+  await confirm.fill("rail 456");
+  const [nextReset] = await Promise.all([
+    page.waitForResponse(origin + "/api/auth/reset-password"),
+    confirm.press("Enter"),
+  ]);
+  assert.equal(nextReset.status(), 422);
+  assert.equal(nextReset.request().postDataJSON().token, nextToken);
 });
 
 test("the signed-out landing page lets keyboard and phone learners reach the map directory", {
@@ -1915,11 +2102,105 @@ test("directory search and public previews survive browser history and reload", 
   const run = randomUUID();
   assert.ok((await needsCharacter.request.post(origin + "/api/auth/register", {
     headers: { Origin: origin, "X-Switchyard-Request": "1" },
-    data: { name: "First choice learner", email: "directory-" + run + "@example.test", password: run },
+    data: { name: "First choice learner", email: "directory-" + run + "@example.test", password: run, password_confirmation: run },
   })).ok());
   await needsCharacter.goto(share.href);
   await button(needsCharacter.locator("#map-preview"), "Save this map").click();
   await characterPicker(needsCharacter).getByRole("heading", { name: "Choose your character", exact: true }).waitFor();
   await selectCharacter(needsCharacter, "archivist-female");
   assert.equal(await needsCharacter.getByLabel("Destination").inputValue(), "frontend-developer");
+});
+
+test("the phone railway labels stations and moves the character only after a confirmed practice save", {
+  timeout: 45_000,
+  skip: !databaseUrl && !baseUrl,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 780 }, hasTouch: true, reducedMotion: "no-preference" });
+  page.setDefaultTimeout(8_000);
+  await page.addInitScript(() => {
+    window.stationAnimations = [];
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args) {
+      if (this.matches(".route-character, .node-number")) window.stationAnimations.push(this.className);
+      return animate.apply(this, args);
+    };
+  });
+
+  await seedCharacterAccount(page.request, origin, "Rail learner", "cartographer-female");
+  const route = await saveHostedFixture(page.request, origin, {
+    name: "Rail practice", goal_id: "inventory-api", added: [377], excluded: [430, 14, 13],
+  });
+  await page.goto(origin);
+  await button(page, "Open " + inventory).tap();
+  const rail = page.getByRole("list", { name: "Practice skills in route order" });
+  const api = rail.getByRole("button", { name: /^API Prerequisite/ });
+  const rest = rail.getByRole("button", { name: /^REST API Target/ });
+  const current = rail.locator('[aria-current="step"]');
+  const marker = current.locator(".route-character");
+  const motion = () => page.evaluate(() => window.stationAnimations);
+  const source = await portrait(page, "Cartographer, Female").getAttribute("src");
+
+  await marker.waitFor();
+  assert.equal(await marker.getAttribute("src"), source);
+  assert.match(await current.innerText(), /Current stop/);
+  const apiRect = await api.boundingBox();
+  const restRect = await rest.boundingBox();
+  assert.ok(apiRect && restRect && restRect.y >= apiRect.y + apiRect.height);
+  assert.ok(restRect.height > apiRect.height || (await rest.locator(".node-name").boundingBox()).height >
+    (await api.locator(".node-name").boundingBox()).height);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  await api.focus();
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await rest.evaluate((station) => station === document.activeElement && station.tabIndex === 0), true);
+  assert.equal(await api.getAttribute("tabindex"), "-1");
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await api.evaluate((station) => station === document.activeElement), true);
+
+  await button(page, "Continue practice").press("Enter");
+  await page.waitForFunction(() => document.activeElement.id === "quest-practice-title");
+  await page.getByRole("radio", { name: "The response status code", exact: true }).check();
+  await button(page, "Check answer").press("Enter");
+  await page.locator(".knowledge-stamp").getByText("Knowledge check: Passed (1 attempt)", { exact: true }).waitFor();
+  const complete = button(page, "Record practice completion");
+  await complete.waitFor();
+  assert.equal(await current.getAttribute("id"), "quest-221");
+  assert.equal(await page.locator("#quest-xp").innerText(), "0 XP");
+  assert.deepEqual(await motion(), []);
+
+  const progress = origin + "/api/profiles/" + route.id + "/progress";
+  await page.route(progress, (request) => request.fulfill({ status: 503, json: { error: "Try again." } }), { times: 1 });
+  await complete.press("Enter");
+  await page.getByRole("alert").getByText(/Could not save your changes/).waitFor();
+  assert.equal(await current.getAttribute("id"), "quest-221");
+  assert.deepEqual(await motion(), []);
+
+  await complete.press("Enter");
+  await rail.locator("#quest-377[aria-current=step] .route-character").waitFor();
+  assert.deepEqual(await motion(), ["node-number", "route-character"]);
+  await page.waitForFunction(() => document.activeElement.id === "quest-practice-title" &&
+    document.querySelector("#quest-title").textContent === "REST API");
+
+  await api.tap();
+  await button(page, "Undo completion for API").tap();
+  await rail.locator("#quest-221[aria-current=step] .route-character").waitFor();
+  assert.deepEqual(await motion(), ["node-number", "route-character"]);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await button(page, "Mark API done").tap();
+  await rail.locator("#quest-377[aria-current=step] .route-character").waitFor();
+  await button(page, "Continue practice").tap();
+  await button(page, "Mark REST API done").tap();
+  const arrival = page.locator(".route-arrival");
+  await arrival.getByText("Arrived", { exact: true }).waitFor();
+  assert.equal(await current.count(), 0);
+  assert.equal(await arrival.locator(".route-character").getAttribute("src"), source);
+  assert.deepEqual(await motion(), ["node-number", "route-character"]);
+
+  await page.reload();
+  await arrival.locator(".route-character").waitFor();
+  assert.equal(await arrival.locator(".route-character").getAttribute("src"), source);
+  assert.deepEqual(await motion(), []);
 });

@@ -4,6 +4,15 @@ const storageKey = "switchyard.profile";
 const accountChangeKey = "switchyard.account-change";
 const characterChangeKey = "switchyard.character-change";
 const onboardingGoalKey = "switchyard.character-pending-map";
+let pendingPasswordReset;
+const resetPrefix = "#reset-password=";
+function readPasswordResetFragment() {
+  if (!location.hash.startsWith(resetPrefix) && location.hash !== "#reset-password") return;
+  const token = location.hash.slice(resetPrefix.length);
+  history.replaceState(history.state, "", location.pathname + location.search);
+  return /^[0-9a-f]{64}$/.test(token) ? token : "";
+}
+pendingPasswordReset = readPasswordResetFragment();
 const levels = ["Familiar", "Working", "Confident"];
 const ui = Object.fromEntries(
   Array.from(document.querySelectorAll("[id]"), (element) => [element.id, element]),
@@ -15,6 +24,13 @@ let skillsById;
 let hosted = false;
 let user;
 let accountUI;
+window.addEventListener("hashchange", () => {
+  const token = readPasswordResetFragment();
+  if (token === undefined) return;
+  if (accountUI) openPasswordReset(token);
+  else if (!offline) pendingPasswordReset = token;
+});
+let offline = false;
 let startingSkills;
 let characterUI;
 let accountGeneration = 0;
@@ -150,6 +166,10 @@ async function request(path, method = "GET", payload) {
     const error = new Error(data?.error || "Switchyard returned an unexpected response.");
     error.status = response.status;
     const authRoute = path.startsWith("/auth/");
+    if (authRoute && response.status === 422 && data?.errors && typeof data.errors === "object") {
+      error.fields = Object.fromEntries(Object.entries(data.errors).filter(([, messages]) =>
+        Array.isArray(messages) && messages.every(message => typeof message === "string")));
+    }
     if (hosted && generation === accountGeneration &&
         (data?.code === "account_changed" && (!authRoute || path === "/auth/logout") ||
           response.status === 401 && user && !authRoute)) {
@@ -191,6 +211,8 @@ async function boot() {
     } catch (error) {
       if (error.status !== 404) throw error;
     }
+    offline = true;
+    pendingPasswordReset = undefined;
     for (const link of document.querySelectorAll("[data-offline-label]")) {
       link.textContent = link.dataset.offlineLabel;
       link.href = "#setup-title";
@@ -205,6 +227,7 @@ async function boot() {
     renderWorkspace();
     if (!snapshot) openEditor();
   } catch (error) {
+    pendingPasswordReset = undefined;
     ui["route-content"].replaceChildren(el("p", { class: "empty" }, "Your route could not load."));
     if (error.status === 404 && profileId && catalog) {
       saveProfileID(null);
@@ -259,11 +282,20 @@ async function setupHosted(currentUser) {
   });
   accountUI = createAccountUI({
     ui, catalog, skillNames, request, saveMap: chooseHostedMap,
-    signedIn: acceptAccount, openRoute: switchDeveloper, openDirectory: showDirectory, renderCredentials: paintCredentials,
+    passwordReset: () => {
+      clearHostedAccount();
+      notifyBrowserChange(accountChangeKey);
+    },
+    signedIn: acceptAccount, openRoute: switchDeveloper, openDirectory: () => {
+      savePendingOnboardingGoal(null);
+      showDirectory(false);
+    }, renderCredentials: paintCredentials,
+    abandonPreviewDraft: () => savePendingOnboardingGoal(null),
   });
   characterUI = createCharacterUI({
     ui, request, signOut, announce,
     onSaved: () => notifyBrowserChange(characterChangeKey),
+    onIdentity: renderRouteCharacter,
     switchDeveloper: () => accountUI.showAccount(undefined, false, true),
   });
   characterUI.setAccountBusy(busy);
@@ -276,23 +308,39 @@ async function setupHosted(currentUser) {
   ui["new-developer"].textContent = "Browse maps";
   learning = import("/learning.js").catch(() => null);
   showDirectory(false);
+  if (pendingPasswordReset !== undefined) {
+    const token = pendingPasswordReset;
+    pendingPasswordReset = undefined;
+    if (!user && profileId) saveProfileID(null);
+    accountUI.refreshCounts();
+    if (user) refreshRoster();
+    openPasswordReset(token);
+    return;
+  }
   const publicDirectory = accountUI.restoreDirectory();
   accountUI.refreshCounts();
   if (!user) {
     if (profileId) saveProfileID(null);
-    savePendingOnboardingGoal(null);
+    const pending = !publicDirectory && readPendingOnboardingGoal();
+    if (pending) accountUI.showAccount(accountUI.goal(pending.goalId), true);
     return;
   }
   refreshRoster();
-  if (!publicDirectory) requireCharacterContinuation(readPendingOnboardingGoal());
+  const pending = !publicDirectory && readPendingOnboardingGoal();
+  if (!publicDirectory) requireCharacterContinuation(pending?.goalId, pending?.skills);
 }
 
-function requireCharacterContinuation(goalId) {
+function openPasswordReset(token) {
+  savePendingOnboardingGoal(null);
+  accountUI.showReset(token);
+}
+
+function requireCharacterContinuation(goalId, skills = []) {
   const intent = ++routeIntent;
-  if (goalId) savePendingOnboardingGoal(goalId);
+  if (goalId) savePendingOnboardingGoal(goalId, skills);
   characterUI.requireCharacter(() => {
     if (intent !== routeIntent) return;
-    if (goalId) chooseHostedMap(goalId);
+    if (goalId) chooseHostedMap(goalId, skills);
     else restoreHostedRoute(intent);
   }, accountUI.goal(goalId)?.name);
 }
@@ -323,23 +371,38 @@ async function restoreHostedRoute(intent, id = profileId, focus = false) {
   }
 }
 
+let pendingPreview;
+
 function readPendingOnboardingGoal() {
   try {
-    const pending = JSON.parse(sessionStorage.getItem(onboardingGoalKey));
+    const pending = pendingPreview || JSON.parse(sessionStorage.getItem(onboardingGoalKey));
     if (pending?.accountChange === localStorage.getItem(accountChangeKey) &&
-        accountUI.goal(pending.goalId)) return pending.goalId;
+        (pending.ownerId ?? null) === (user?.id ?? null) &&
+        accountUI.goal(pending.goalId)) {
+      const seen = new Set();
+      const skills = (Array.isArray(pending.skills) ? pending.skills : []).filter((item) => {
+        const { id, level } = item || {};
+        if (!skillNames.has(id) || ![1, 2, 3].includes(level) || seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      });
+      return { goalId: pending.goalId, skills };
+    }
+    pendingPreview = undefined;
     sessionStorage.removeItem(onboardingGoalKey);
   } catch {
-    // The next map remains available from the directory without browser storage.
+    return pendingPreview;
   }
 }
 
-function savePendingOnboardingGoal(goalId) {
+function savePendingOnboardingGoal(goalId, skills = []) {
+  pendingPreview = goalId ? { goalId, skills, ownerId: user?.id ?? null } : undefined;
   try {
-    if (!goalId) sessionStorage.removeItem(onboardingGoalKey);
-    else sessionStorage.setItem(onboardingGoalKey, JSON.stringify({
-      goalId, accountChange: localStorage.getItem(accountChangeKey),
-    }));
+    if (!pendingPreview) sessionStorage.removeItem(onboardingGoalKey);
+    else {
+      pendingPreview.accountChange = localStorage.getItem(accountChangeKey);
+      sessionStorage.setItem(onboardingGoalKey, JSON.stringify(pendingPreview));
+    }
   } catch {
     // The current tab can still continue to its map.
   }
@@ -347,6 +410,7 @@ function savePendingOnboardingGoal(goalId) {
 
 function showDirectory(focus = true) {
   routeIntent++;
+  if (focus) savePendingOnboardingGoal(null);
   ui["map-directory"].hidden = false;
   ui.workspace.hidden = true;
   ui["developer-rank"].hidden = true;
@@ -365,23 +429,27 @@ function showRoute() {
   ui.workspace.hidden = false;
 }
 
-function chooseHostedMap(goalId) {
+function chooseHostedMap(goalId, skills = []) {
+  savePendingOnboardingGoal(goalId, skills);
   if (!user) {
     accountUI.showAccount(accountUI.goal(goalId), true);
     return;
   }
   if (!characterUI.available()) {
-    requireCharacterContinuation(goalId);
+    requireCharacterContinuation(goalId, skills);
     return;
   }
-  savePendingOnboardingGoal(null);
   resetDeveloperView();
   snapshot = undefined;
   showRoute();
   renderWorkspace();
   openEditor();
+  draft.goal_id = goalId;
+  draft.skills = skills.map((skill) => ({ ...skill }));
   ui.goal.value = goalId;
   renderGoalPreview();
+  renderSelections();
+  renderSearch();
   notice();
   ui["setup-title"].focus();
 }
@@ -443,11 +511,12 @@ async function recoverAccountSession() {
 }
 
 function acceptAccount(account, goalId) {
+  const pending = goalId && readPendingOnboardingGoal();
   clearHostedAccount(account);
   notifyBrowserChange(accountChangeKey);
   notice();
   refreshRoster();
-  requireCharacterContinuation(goalId);
+  requireCharacterContinuation(goalId, pending?.goalId === goalId ? pending.skills : []);
 }
 
 async function signOut() {
@@ -715,6 +784,7 @@ async function switchDeveloper(id) {
     resetDeveloperView();
     snapshot = loaded;
     saveProfileID(loaded.id);
+    if (hosted) savePendingOnboardingGoal(null);
     showRoute();
     renderWorkspace();
     refreshJournal();
@@ -906,6 +976,7 @@ function renderRoute() {
     ));
     return;
   }
+  const targets = new Set([...(destination?.targets ?? []), ...snapshot.profile.added]);
 
   const completed = steps.filter((step) => step.done);
   const xp = completed.reduce((sum, step) => sum + step.minutes, 0);
@@ -922,25 +993,27 @@ function renderRoute() {
   );
   const stepIds = new Set(steps.map(({ id }) => id));
   if (!stepIds.has(selectedId)) selectedId = nextID ?? steps[0].id;
-  const list = el("ol", { class: "quest-map", "aria-label": "Practice skills in route order" });
+  const list = el("ol", { class: "quest-map", role: "list", "aria-label": "Practice skills in route order" });
   for (const [index, step] of steps.entries()) {
     const next = nextID === step.id;
+    const role = targets.has(step.id) ? "Target" : "Prerequisite";
     const selected = selectedId === step.id;
     const position = mapPosition(index);
     const outgoing = index + 1 === steps.length ? "" :
       index % 3 === 2 ? " track-down" : position.row % 2 === 0 ? " track-right" : " track-left";
-    const state = step.done ? "Done" : next ? "Up next" : "";
+    const state = step.done ? "Done" : next ? "Current stop" : "";
     const button = el("button", {
       type: "button",
-      class: "quest-node" + (step.done ? " is-done" : next ? " is-next" : ""),
+      class: "quest-node" + (targets.has(step.id) ? " is-target" : "") + (step.done ? " is-done" : next ? " is-next" : ""),
       id: "quest-" + step.id,
       tabindex: selected ? 0 : -1,
       "aria-pressed": String(selected),
       "aria-current": next ? "step" : undefined,
       "aria-controls": "quest-detail",
     },
-    el("span", { class: "node-number" }, step.done ? "✓" : String(index + 1).padStart(2, "0")),
+    el("span", { class: "node-number", "aria-hidden": "true" }, step.done ? "✓" : String(index + 1).padStart(2, "0")),
     el("span", { class: "node-name" }, step.name),
+    el("span", { class: "node-role" }, role),
     state ? el("span", { class: "node-status" }, state) : "");
     button.addEventListener("click", () => selectQuest(step.id, "detail"));
     button.addEventListener("keydown", (event) => navigateMap(event, index, position));
@@ -950,6 +1023,12 @@ function renderRoute() {
     list.append(stop);
   }
   const frame = el("div", { class: "map-frame" }, list);
+  if (nextID === null) {
+    frame.append(el("div", { class: "route-arrival" },
+      el("strong", {}, "Arrived"),
+      el("span", {}, "All practice on this route is complete."),
+    ));
+  }
   const known = new Map(snapshot.profile.skills.map(({ id, level }) => [id, level]));
   const bypassed = new Map();
   for (const step of steps) {
@@ -971,7 +1050,26 @@ function renderRoute() {
   ui["route-content"].append(frame,
     el("p", { class: "map-help" }, "Select a station or move with the arrow keys. Completed quests earn 1 route XP per estimated minute."),
   );
+  renderRouteCharacter();
   renderQuest();
+}
+
+function renderRouteCharacter() {
+  const position = ui["route-content"].querySelector(".quest-node.is-next, .route-arrival");
+  if (!position) return;
+  const identity = characterUI?.identity();
+  const marker = position.querySelector(".route-character");
+  if (!identity) {
+    marker?.remove();
+  } else if (!marker) {
+    position.prepend(el("img", {
+      class: "route-character", src: identity.src, alt: "", width: "48", height: "48",
+      "data-character": identity.name,
+    }));
+  } else if (marker.getAttribute("src") !== identity.src) {
+    marker.src = identity.src;
+    marker.dataset.character = identity.name;
+  }
 }
 
 function mapPosition(index) {
@@ -983,16 +1081,17 @@ function navigateMap(event, index, position) {
   const last = snapshot.steps.length - 1;
   const { row, column } = position;
   const direction = row % 2 === 0 ? 1 : -1;
+  const vertical = matchMedia("(max-width: 650px)").matches;
   const adjacent = (targetRow) => targetRow * 3 + (targetRow % 2 === 0 ? column : 2 - column);
   const targets = {
     ArrowLeft: index - direction,
     ArrowRight: index + direction,
-    ArrowUp: adjacent(row - 1),
-    ArrowDown: adjacent(row + 1),
+    ArrowUp: vertical ? index - 1 : adjacent(row - 1),
+    ArrowDown: vertical ? index + 1 : adjacent(row + 1),
     Home: 0,
     End: last,
   };
-  if (targets[event.key] === undefined) return;
+  if (targets[event.key] === undefined || vertical && ["ArrowLeft", "ArrowRight"].includes(event.key)) return;
   event.preventDefault();
   const target = targets[event.key];
   if (target >= 0 && target <= last) selectQuest(snapshot.steps[target].id, "node");
@@ -1021,7 +1120,7 @@ function renderQuest(animate = false) {
   detail.hidden = !step;
   if (!step) return;
   const next = snapshot.next_id === step.id;
-  const status = step.done ? "Completed" : next ? "Up next" : "Pending";
+  const status = step.done ? "Completed" : next ? "Current stop" : "Pending";
   const parent = skillsById.get(step.id).parent_id;
   const inRoute = snapshot.steps.some(({ id }) => id === parent);
   const known = snapshot.profile.skills.find(({ id }) => id === parent);
@@ -1494,7 +1593,7 @@ function prefersReducedMotion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function animateProgress(previous, updated, skill) {
+function animateProgress(previous, updated, skill, formerMarker) {
   if (prefersReducedMotion() || !previous.steps.length || !updated.steps.length) return;
   const fraction = ({ steps }) => steps.filter(({ done }) => done).length / steps.length;
   const xp = ({ steps }) => steps.reduce((sum, step) => sum + (step.done ? step.minutes : 0), 0);
@@ -1512,12 +1611,22 @@ function animateProgress(previous, updated, skill) {
       { duration: 260, easing: "ease-out" },
     );
   }
-  if (skill !== undefined) {
-    document.getElementById("quest-" + skill)?.animate(
-      [{ outline: "3px solid #ffd484" }, { outline: "3px solid transparent" }],
-      { duration: 320, easing: "ease-out" },
-    );
-  }
+  if (skill === undefined || previous.steps.find(({ id }) => id === skill)?.done ||
+      !updated.steps.find(({ id }) => id === skill)?.done) return;
+  document.querySelector("#quest-" + skill + " .node-number")?.animate(
+    [{ transform: "scale(1.4)", opacity: .55 }, { transform: "none", opacity: 1 }],
+    { duration: 270, easing: "ease-out" },
+  );
+  const marker = document.querySelector(".map-frame .route-character");
+  if (!formerMarker || !marker || previous.next_id === updated.next_id) return;
+  const current = marker.getBoundingClientRect();
+  const limit = (value) => Math.max(-88, Math.min(value, 88));
+  const x = limit(formerMarker.left - current.left);
+  const y = limit(formerMarker.top - current.top);
+  marker.animate(
+    [{ transform: "translate(" + x + "px, " + y + "px)", opacity: .5 }, { transform: "none", opacity: 1 }],
+    { duration: 340, easing: "ease-out" },
+  );
 }
 
 function showChanges(previous, current) {
@@ -1618,7 +1727,10 @@ function saveRoute(profile, button) {
     refreshRoster();
     accountUI?.refreshCounts();
     announce(previous ? "Route rebuilt." : "Route built.");
-    if (!previous) saveProfileID(updated.id);
+    if (!previous) {
+      if (hosted) savePendingOnboardingGoal(null);
+      saveProfileID(updated.id);
+    }
     ui["route-title"].focus();
   }, button);
 }
@@ -1634,11 +1746,12 @@ function updateProgress(step, source) {
       done: !step.done,
     }),
     (updated) => {
+      const formerMarker = document.querySelector(".map-frame .route-character")?.getBoundingClientRect();
       if (updated.next_id !== snapshot.next_id) coach = null;
       expectRankChange(previous, updated);
       snapshot = updated;
       renderWorkspace();
-      animateProgress(previous, updated, step.id);
+      animateProgress(previous, updated, step.id, formerMarker);
       refreshJournal();
       announce(step.done ? "Completion cleared for " + step.name + "." : step.name + " marked done. " + step.minutes + " XP earned.");
     },

@@ -1,14 +1,14 @@
 # Proxify requirements and evidence
 
-The five core rows each count once. A completed row has working behavior, a repeatable test and an on-screen demonstration. The submission table counts the seven items in the starter checklist separately. Percentages describe our evidence on 7 December 2026. The judge assigns the score. [Original requirements](challenge.md)
+The five core rows each count once. A completed row has working behavior, a repeatable test and an on-screen demonstration. The submission table counts the seven items in the starter checklist separately. Percentages describe our evidence on 8 December 2026. The judge assigns the score. [Original requirements](challenge.md)
 
 ## Core capabilities
 
 | Proxify requirement | What a learner can do | Repeatable evidence | Completion |
 |---|---|---|---:|
 | Skill profile | Save skills, proficiency levels, years of experience and a goal. Resume the owned route from another browser. | [Account journey](../tests/hosted-browser.test.mjs) | 100% |
-| Gap analysis | Inspect the missing skills derived from the starter graph, add a target and exclude a skill. | [Planner tests](../src/planner.rs), [browser replan](../tests/browser.test.mjs) | 100% |
-| Learning path | Follow prerequisite order. Each station explains the exercise, its place on the path and the estimated practice time. | [Planner tests](../src/planner.rs) | 100% |
+| Gap analysis | Try different starting ratings on a public map, carry them through signup, add a target and exclude a skill. | [Planner tests](../src/planner.rs), [browser replan](../tests/browser.test.mjs) | 100% |
+| Learning path | Follow prerequisite order. Each station shows its role, exercise and estimated practice time. Your character marks the current stop. | [Planner tests](../src/planner.rs) | 100% |
 | Progress check | Mark a station done, see what comes next, undo, replan and inspect the journal. A competing edit cannot overwrite newer progress. | [Router tests](../tests/router.rs), [PostgreSQL tests](../tests/hosted.rs) | 100% |
 | Agent feature | Request a tailored exercise from Ollama. With the model unavailable, the learner can continue with the built-in exercise. | [Coach tests](../src/coach.rs), [screen recording](demo.mp4) | 100% |
 

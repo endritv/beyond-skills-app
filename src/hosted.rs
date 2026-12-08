@@ -29,7 +29,7 @@ use crate::{
     auth::{self, Auth, User},
     coach::{Advice, Coach},
     expected_version, learning, next_step, plan_new_profile, plan_record,
-    planner::{Catalog, Profile},
+    planner::{Catalog, KnownSkill, Profile, Step},
     profile_id,
     rank::{Rank, RankScore},
     store::{Activity, Event, Journal, ProfileSummary, Record, initial_events, update_events},
@@ -68,6 +68,7 @@ pub async fn hosted_app(
     let profiles = Router::new()
         .route("/catalog", get(catalog_handler))
         .route("/maps", get(maps))
+        .route("/maps/{id}/preview", post(preview_map))
         .route("/profiles", get(list_profiles).post(create_profile))
         .route("/profiles/{id}", get(get_profile).put(update_profile))
         .route(
@@ -158,6 +159,46 @@ async fn maps(State(state): State<HostedState>) -> Result<Json<MapCounts>, ApiEr
         })
         .collect();
     Ok(Json(MapCounts { maps }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MapPreviewRequest {
+    skills: Vec<KnownSkill>,
+}
+
+#[derive(Serialize)]
+struct MapPreview {
+    steps: Vec<Step>,
+    total_minutes: u64,
+}
+
+async fn preview_map(
+    State(state): State<HostedState>,
+    Path(goal_id): Path<String>,
+    body: Result<Json<MapPreviewRequest>, JsonRejection>,
+) -> Result<Json<MapPreview>, ApiError> {
+    if !state.catalog.goals.iter().any(|goal| goal.id == goal_id) {
+        return Err(ApiError::not_found("Map not found."));
+    }
+    let Json(request) = body?;
+    let profile = Profile {
+        name: None,
+        goal_id,
+        experience_years: 0,
+        skills: request.skills,
+        added: Vec::new(),
+        excluded: Vec::new(),
+    };
+    let steps = state
+        .catalog
+        .plan(&profile, &BTreeSet::new())
+        .map_err(ApiError::bad_request)?;
+    let total_minutes = steps.iter().map(|step| u64::from(step.minutes)).sum();
+    Ok(Json(MapPreview {
+        steps,
+        total_minutes,
+    }))
 }
 
 async fn list_profiles(

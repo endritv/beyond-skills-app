@@ -64,7 +64,7 @@ A signed-in developer previews the selected character and current account rank b
 
 ## Public landing and account forms
 
-A signed-out visitor can browse maps without an account, or sign in from the header. Saving a map carries its destination through registration and character selection. Registration checks the display name, email, password and confirmation before sending a request. Show a field-specific message and focus the first invalid input on submission. Send only name, email and password to the existing registration endpoint. The Rust handler continues to validate the submitted fields. Sign-in and developer switching require email and password. Closing the form clears password entries.
+A signed-out visitor can browse maps without an account, or sign in from the header. Saving a map carries its destination through registration and character selection. Registration checks the display name, email, password and confirmation before sending a request. Show a field-specific message and focus the first invalid input on submission. Send the name, email, password and password confirmation to the registration endpoint. The Rust handler continues to validate the submitted fields. Sign-in and developer switching require email and password. Closing the form clears password entries.
 
 The landing page includes a local pixel-art illustration and self-hosted icons. Ambient movement respects reduced-motion settings and can be paused. At phone widths, the page fits without horizontal scrolling and the next exercise on a saved route stays within reach.
 

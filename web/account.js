@@ -17,7 +17,10 @@ function isAccountEmail(email) {
     && domain.split(".").every((label) => label.length <= 63 && /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/.test(label));
 }
 
-export function createAccountUI({ ui, catalog, skillNames, request, saveMap, signedIn, openRoute, openDirectory, renderCredentials }) {
+export function createAccountUI({
+  ui, catalog, skillNames, request, saveMap, signedIn, passwordReset, openRoute, openDirectory,
+  renderCredentials, abandonPreviewDraft,
+}) {
   const cards = new Map();
   const groups = [];
   const goals = new Map(catalog.goals.map((goal) => [goal.id, goal]));
@@ -25,14 +28,24 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
   let countRequest = 0;
   let selectedGoal;
   let previewGoal;
-  let register = false;
+  let previewSkills = new Map();
+  let previewRevision = 0;
+  let mode = "login";
   let switching = false;
   let submitting = false;
+  let submitted = false;
+  let resetToken = "";
+  let queuedResetToken;
   const picker = ui["map-preview"];
   const account = ui["account-dialog"];
   const authForm = ui["account-form"];
   const authFields = ["name", "email", "password", "confirm-password"];
-  const editedFields = new Set();
+  const forms = {
+    login: { title: "Sign in", submit: "Sign in", waiting: "Signing in…", path: "/auth/login", fields: ["email", "password"] },
+    register: { title: "Create account", submit: "Create account", waiting: "Creating account…", path: "/auth/register", fields: authFields },
+    forgot: { title: "Reset your password", submit: "Send reset link", waiting: "Requesting reset link…", path: "/auth/forgot-password", fields: ["email"] },
+    reset: { title: "Choose a new password", submit: "Update password", waiting: "Updating password…", path: "/auth/reset-password", fields: ["password", "confirm-password"] },
+  };
 
   function el(tag, text, className) {
     const element = document.createElement(tag);
@@ -77,8 +90,10 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
       history.pushState({ directory: true, preview: true }, "", directoryUrl(goal.id));
     }
     previewGoal = goal;
+    previewSkills = new Map();
     ui["map-preview-title"].textContent = goal.name;
     const credentials = el("div");
+    const route = playablePreview(goal);
     const share = el("a", "Map preview link", "button button-quiet");
     share.href = directoryUrl(goal.id, new URL(location.pathname, location.origin));
     share.target = "_blank";
@@ -89,17 +104,92 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
       el("h3", "Target skills"),
       targetList(goal),
       share,
+      route,
       credentials,
     );
     renderCredentials(credentials, goal.id, false);
     if (!picker.open) picker.showModal();
-    ui["save-map-choice"].focus();
+    const title = ui["map-preview-title"];
+    title.tabIndex = -1;
+    title.focus();
+  }
+
+  function playablePreview(goal) {
+    const panel = el("section");
+    const choices = el("details", "", "preview-starting");
+    choices.hidden = true;
+    choices.append(el("summary", "Try starting skills"));
+    const message = el("p");
+    message.setAttribute("role", "status");
+    const list = el("ol", "", "preview-route");
+    const retry = button("Retry route preview", () => load());
+    retry.hidden = true;
+    panel.append(el("h3", "Practice route"), choices, message, list, retry);
+
+    function renderChoices(steps) {
+      for (const { id, name } of steps) {
+        const row = el("div");
+        const label = el("label", "Know " + name);
+        const toggle = document.createElement("input");
+        toggle.type = "checkbox";
+        label.prepend(toggle);
+        const level = document.createElement("select");
+        level.disabled = true;
+        level.setAttribute("aria-label", name + " starting level");
+        ["Familiar", "Working", "Confident"].forEach((text, index) => {
+          const option = el("option", text);
+          option.value = String(index + 1);
+          level.append(option);
+        });
+        const change = () => {
+          level.disabled = !toggle.checked;
+          if (toggle.checked) previewSkills.set(id, Number(level.value));
+          else previewSkills.delete(id);
+          load();
+        };
+        toggle.addEventListener("change", change);
+        level.addEventListener("change", change);
+        row.append(label, level);
+        choices.append(row);
+      }
+      choices.hidden = !steps.length;
+    }
+
+    async function load() {
+      const revision = ++previewRevision;
+      retry.hidden = true;
+      message.textContent = "Planning your route…";
+      try {
+        const result = await request("/maps/" + encodeURIComponent(goal.id) + "/preview", "POST", {
+          skills: Array.from(previewSkills, ([id, level]) => ({ id, level })),
+        });
+        if (revision !== previewRevision || previewGoal !== goal) return;
+        if (choices.childElementCount === 1) renderChoices(result.steps);
+        message.textContent = result.steps.length
+          ? result.steps.length + (result.steps.length === 1 ? " stop" : " stops") + " · " + result.total_minutes + " min total"
+          : "Your starting skills meet this map’s requirements.";
+        list.replaceChildren(...result.steps.map(({ id, name, minutes }) => {
+          const target = goal.targets.includes(id);
+          const stop = el("li", "", target ? "is-target" : undefined);
+          stop.append(el("span", name), el("span", target ? "Target" : "Prerequisite", "preview-stop-role"), el("span", minutes + " min"));
+          return stop;
+        }));
+      } catch (error) {
+        if (revision !== previewRevision || previewGoal !== goal || error.sessionExpired) return;
+        message.textContent = "Could not plan the preview.";
+        retry.hidden = false;
+      }
+    }
+
+    load();
+    return panel;
   }
 
   function closePreview(returnToOpener) {
     const goalId = previewGoal?.id;
     if (picker.open) picker.close();
     previewGoal = undefined;
+    previewRevision++;
     if (!returnToOpener) return;
     const opener = cards.get(history.state?.opener || goalId);
     (opener && !opener.card.hidden ? opener.explore : ui["map-search"]).focus();
@@ -239,7 +329,7 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
   }
 
   function activeFields() {
-    return register ? authFields : ["email", "password"];
+    return mode === "reset" && !resetToken ? [] : forms[mode].fields;
   }
 
   function fieldIssue(field) {
@@ -258,9 +348,9 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
     }
     if (field === "password") {
       if (!value) return "Enter your password.";
-      if (register) {
+      if (mode === "register" || mode === "reset") {
         const length = Array.from(value).length;
-        if (length < 12 || length > 128) return "Use a password of 12 to 128 characters.";
+        if (length < 8 || length > 128) return "Use a password of 8 to 128 characters.";
       }
       if (utf8.encode(value).byteLength > 512) return "Your password is too long.";
     }
@@ -281,12 +371,13 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
 
   function resetAuthForm() {
     authForm.reset();
-    editedFields.clear();
+    submitted = false;
     for (const field of authFields) {
       ui["account-" + field].value = "";
       showFieldIssue(field, "");
     }
     clearAuthError();
+    showAuthMessage();
   }
 
   function updateGoalNote() {
@@ -294,38 +385,81 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
     note.hidden = !selectedGoal && !switching;
     note.textContent = switching
       ? "Sign in with the other developer’s email and password."
-      : selectedGoal ? "Continue to " + selectedGoal.name + (register ? " after creating your account." : " after signing in.") : "";
+      : selectedGoal ? "Continue to " + selectedGoal.name + (mode === "register" ? " after creating your account." : " after signing in.") : "";
   }
 
-  function updateMode(creating) {
-    register = creating;
-    const title = creating ? "Create account" : "Sign in";
-    ui["account-title"].textContent = switching ? "Switch developer" : title;
-    ui["account-submit"].textContent = title;
-    ui["account-mode"].textContent = creating ? "Use an existing account" : "Create an account";
-    ui["account-mode"].hidden = switching;
-    for (const field of ["name", "confirm-password"]) {
-      ui["account-" + field + "-field"].hidden = !creating;
-      ui["account-" + field].disabled = !creating;
-      ui["account-" + field].required = creating;
-    }
-    ui["account-password"].autocomplete = creating ? "new-password" : "current-password";
-    ui["account-password-hint"].hidden = !creating;
-    ui["account-password"].setAttribute("aria-describedby", creating ? "account-password-hint account-password-error" : "account-password-error");
+  function updateMode(next, keepEmail = false) {
+    const email = keepEmail ? ui["account-email"].value : "";
+    mode = next;
+    if (mode !== "reset") resetToken = "";
     resetAuthForm();
+    ui["account-email"].value = email;
+    const fields = activeFields();
+    const creating = mode === "register";
+    const choosingPassword = creating || mode === "reset";
+    ui["account-title"].textContent = switching ? "Switch developer" : forms[mode].title;
+    ui["account-submit"].textContent = forms[mode].submit;
+    ui["account-submit"].hidden = fields.length === 0;
+    ui["account-mode"].textContent = creating ? "Use an existing account" : "Create an account";
+    ui["account-mode"].hidden = switching || !(mode === "login" || creating);
+    ui["account-forgot"].hidden = switching || !(mode === "login" || mode === "reset");
+    ui["account-forgot"].textContent = mode === "reset" ? "Request a new reset link" : "Forgot password?";
+    ui["account-back-to-sign-in"].hidden = !(mode === "forgot" || mode === "reset");
+    for (const field of authFields) {
+      const enabled = fields.includes(field);
+      ui["account-" + field + "-field"].hidden = !enabled;
+      ui["account-" + field].disabled = !enabled;
+      ui["account-" + field].required = enabled;
+    }
+    ui["account-password"].autocomplete = choosingPassword ? "new-password" : "current-password";
     updateGoalNote();
+  }
+
+  function focusAuthForm() {
+    const [first] = activeFields();
+    (first ? ui["account-" + first] : ui["account-forgot"]).focus();
+  }
+
+  function showAuthError(message) {
+    ui["account-error"].hidden = false;
+    ui["account-error"].textContent = message;
+  }
+
+  function showAuthMessage(message = "") {
+    ui["account-message"].hidden = !message;
+    ui["account-message"].textContent = message;
   }
 
   function showAccount(goal, creating, switchDeveloper = false) {
     selectedGoal = goal;
     switching = switchDeveloper;
-    updateMode(creating);
-    account.showModal();
-    ui[creating ? "account-name" : "account-email"].focus();
+    updateMode(creating ? "register" : "login");
+    if (!account.open) account.showModal();
+    focusAuthForm();
+  }
+
+  function showReset(token) {
+    if (submitting) {
+      queuedResetToken = token;
+      return;
+    }
+    openResetForm(token);
+  }
+
+  function openResetForm(token) {
+    closePreview(false);
+    selectedGoal = undefined;
+    switching = false;
+    resetToken = token;
+    updateMode("reset");
+    if (!account.open) account.showModal();
+    if (!resetToken) showAuthError("This password reset link is invalid or expired. Request a new link.");
+    focusAuthForm();
   }
 
   function resetSession() {
     selectedGoal = undefined;
+    resetToken = "";
     closePreview(false);
     account.close();
     resetAuthForm();
@@ -340,11 +474,13 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
   async function submit(event) {
     event.preventDefault();
     if (submitting) return;
-    clearAuthError();
     const fields = activeFields();
+    if (!fields.length) return;
+    submitted = true;
+    clearAuthError();
+    showAuthMessage();
     let firstInvalid;
     for (const field of fields) {
-      editedFields.add(field);
       const issue = fieldIssue(field);
       showFieldIssue(field, issue);
       if (issue && !firstInvalid) firstInvalid = ui["account-" + field];
@@ -354,39 +490,65 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
       return;
     }
 
-    const credentials = {
-      email: trimAccountText(ui["account-email"].value),
-      password: ui["account-password"].value,
-    };
-    if (register) credentials.name = trimAccountText(ui["account-name"].value);
+    const serverField = (field) => field === "confirm-password" ? "password_confirmation" : field;
+    const credentials = Object.fromEntries(fields.map((field) => {
+      const value = ui["account-" + field].value;
+      return [serverField(field), field === "email" || field === "name" ? trimAccountText(value) : value];
+    }));
+    if (mode === "reset") credentials.token = resetToken;
     submitting = true;
     const submitButton = ui["account-submit"];
-    const modeButton = ui["account-mode"];
-    submitButton.disabled = true;
-    modeButton.disabled = true;
-    ui["close-account"].disabled = true;
+    const controls = ["account-submit", "account-mode", "close-account", "account-forgot", "account-back-to-sign-in"];
+    controls.forEach((id) => { ui[id].disabled = true; });
     authForm.setAttribute("aria-busy", "true");
-    submitButton.textContent = register ? "Creating account…" : "Signing in…";
+    submitButton.textContent = forms[mode].waiting;
     fields.forEach((field) => { ui["account-" + field].readOnly = true; });
     try {
-      const result = await request(register ? "/auth/register" : "/auth/login", "POST", credentials);
-      const choice = selectedGoal;
-      resetAuthForm();
-      account.close();
-      signedIn(result.user, choice?.id);
+      const result = await request(forms[mode].path, "POST", credentials);
+      if (mode === "forgot") {
+        showAuthMessage(result.message);
+      } else if (mode === "reset") {
+        resetToken = "";
+        passwordReset();
+        showAccount(undefined, false);
+        showAuthMessage(result.message);
+      } else {
+        const choice = selectedGoal;
+        selectedGoal = undefined;
+        resetAuthForm();
+        account.close();
+        signedIn(result.user, choice?.id);
+      }
     } catch (error) {
       if (account.open) {
-        ui["account-error"].hidden = false;
-        ui["account-error"].textContent = error.message;
+        if (mode === "reset" && error.fields?.token?.length) {
+          openResetForm("");
+        } else {
+          let firstServerField;
+          for (const field of fields) {
+            const issues = error.fields?.[serverField(field)];
+            if (!issues?.length) continue;
+            showFieldIssue(field, issues.join(" "));
+            firstServerField ??= ui["account-" + field];
+          }
+          if (firstServerField) firstServerField.focus();
+          else showAuthError(error.message);
+        }
       }
     } finally {
       submitting = false;
-      submitButton.disabled = false;
-      modeButton.disabled = false;
-      ui["close-account"].disabled = false;
+      controls.forEach((id) => { ui[id].disabled = false; });
       authForm.removeAttribute("aria-busy");
-      submitButton.textContent = register ? "Create account" : "Sign in";
+      submitButton.textContent = forms[mode].submit;
       fields.forEach((field) => { ui["account-" + field].readOnly = false; });
+      if (queuedResetToken !== undefined) {
+        const token = queuedResetToken;
+        queuedResetToken = undefined;
+        openResetForm(token);
+      } else if (account.open) {
+        if (submitButton.hidden) focusAuthForm();
+        else if (document.activeElement === document.body) submitButton.focus();
+      }
     }
   }
 
@@ -398,35 +560,41 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
   ui["save-map-choice"].addEventListener("click", () => {
     const goal = previewGoal;
     if (!goal) return;
+    const skills = Array.from(previewSkills, ([id, level]) => ({ id, level }));
     closePreview(false);
     leaveDirectory();
-    saveMap(goal.id);
+    saveMap(goal.id, skills);
   });
   ui["open-account"].addEventListener("click", () => showAccount(undefined, false));
   ui["switch-developer-account"].addEventListener("click", () => showAccount(undefined, false, true));
   ui["close-account"].addEventListener("click", () => account.close());
   account.addEventListener("cancel", (event) => { if (submitting) event.preventDefault(); });
-  account.addEventListener("close", resetAuthForm);
+  account.addEventListener("close", () => {
+    if (account.open) return;
+    if (selectedGoal && !submitting) abandonPreviewDraft?.();
+    selectedGoal = undefined;
+    resetToken = "";
+    resetAuthForm();
+  });
   ui["account-mode"].addEventListener("click", () => {
-    const email = ui["account-email"].value;
-    updateMode(!register);
-    ui["account-email"].value = email;
-    ui[register ? "account-name" : "account-email"].focus();
+    updateMode(mode === "register" ? "login" : "register", true);
+    focusAuthForm();
+  });
+  ui["account-forgot"].addEventListener("click", () => {
+    updateMode("forgot", mode === "login");
+    focusAuthForm();
+  });
+  ui["account-back-to-sign-in"].addEventListener("click", () => {
+    updateMode("login", mode === "forgot");
+    focusAuthForm();
   });
   for (const field of authFields) {
     const input = ui["account-" + field];
-    input.addEventListener("blur", () => {
-      if (submitting || !account.open || !activeFields().includes(field)) return;
-      editedFields.add(field);
-      showFieldIssue(field, fieldIssue(field));
-    });
     input.addEventListener("input", () => {
+      if (!submitted) return;
       clearAuthError();
-      if (field === "confirm-password" && input.value && input.value.length >= ui["account-password"].value.length) {
-        editedFields.add(field);
-      }
-      if (editedFields.has(field)) showFieldIssue(field, fieldIssue(field));
-      if (register && field === "password" && editedFields.has("confirm-password")) {
+      showFieldIssue(field, fieldIssue(field));
+      if (field === "password" && activeFields().includes("confirm-password")) {
         showFieldIssue("confirm-password", fieldIssue("confirm-password"));
       }
     });
@@ -453,5 +621,5 @@ export function createAccountUI({ ui, catalog, skillNames, request, saveMap, sig
   ui["retry-map-counts"].addEventListener("click", refreshCounts);
   renderDirectory();
   filterDirectory();
-  return { refreshCounts, renderOwned, showAccount, resetSession, restoreDirectory, leaveDirectory, goal: (id) => goals.get(id) };
+  return { refreshCounts, renderOwned, showAccount, showReset, resetSession, restoreDirectory, leaveDirectory, goal: (id) => goals.get(id) };
 }
