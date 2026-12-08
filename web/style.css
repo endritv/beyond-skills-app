@@ -565,8 +565,26 @@ body[data-scenery-motion="playing"] :is(.hero-effects span, .pixel-backdrop span
   border: 1px solid #8da89e;
   background: #243633;
 }
-.preview-route .is-target { border-inline-start: 3px solid var(--signal); padding-inline-start: .5rem; }
-.preview-route .is-target strong { font-size: 1.06rem; }
+.preview-route {
+  margin-block: .6rem 1.4rem;
+  padding-inline-start: 1.8rem;
+}
+.preview-route li {
+  margin-bottom: .4rem;
+  padding: .35rem .6rem;
+  border-inline-start: 2px solid var(--line);
+  background: var(--canvas);
+}
+.preview-route li::marker { color: var(--muted); font: .8rem var(--terminal); }
+.preview-route li > :first-child { display: block; font-weight: 650; }
+.preview-route li > :last-child { margin-inline-start: .65rem; color: var(--muted); font-size: .8rem; }
+.preview-route .is-target { border-inline-start: 3px solid var(--signal); }
+.preview-route .is-target > :first-child { color: var(--signal); font-size: 1.06rem; }
+.preview-starting { margin-block: .65rem; }
+.preview-starting summary { cursor: pointer; padding-block: .45rem; }
+.preview-starting > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .35rem; padding-block: .25rem; }
+.preview-starting label { display: flex; align-items: center; min-height: 2.75rem; gap: .4rem; overflow-wrap: anywhere; }
+.preview-starting select { max-inline-size: 7.3rem; }
 .preview-stop-role { color: var(--muted); font: 600 .73rem/1.2 var(--terminal); }
 .map-help { margin-top: .8rem; color: var(--muted); font-size: .8rem; }
 .route-brief {
@@ -958,7 +976,14 @@ body[data-scenery-motion="playing"] :is(.hero-effects span, .pixel-backdrop span
 .map-preview-count { margin-top: .75rem; }
 .map-preview-description { margin-block: .55rem .9rem; }
 .map-preview .preview-skills { margin-bottom: .8rem; }
-.map-preview > .button { margin-top: 1rem; }
+.map-preview[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: .7rem;
+  overflow: hidden;
+}
+#map-preview-content { overflow-y: auto; overscroll-behavior: contain; padding: .3rem; }
+.map-preview > .button { justify-self: start; }
 .owned-maps { margin-top: 1rem; padding: 1rem; background: #26221e; border: 1px solid #8e6c4a; border-radius: 3px; }
 .owned-maps h3 { font: 850 1.13rem/1.15 var(--reading); margin-bottom: .58rem; letter-spacing: -.03em; }
 .owned-maps p, .saved-route-name { color: var(--muted); font-size: .82rem; }

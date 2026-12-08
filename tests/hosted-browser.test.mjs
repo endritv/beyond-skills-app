@@ -136,6 +136,8 @@ test("a playable preview ignores stale ratings and carries the chosen draft thro
 
   await page.goto(origin);
   await explore();
+  const saveBounds = await button(preview, "Save this map").boundingBox();
+  assert.ok(saveBounds && saveBounds.y >= 0 && saveBounds.y + saveBounds.height <= page.viewportSize().height);
   const baseline = await stops.allTextContents();
   assert.equal(baseline.length, 7);
   const timeLabel = preview.getByRole("status").filter({ hasText: /min total/ });
