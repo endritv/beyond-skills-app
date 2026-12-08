@@ -103,3 +103,9 @@ A first-time visitor can tell what a map contains, try a starting skill and iden
 All eight railway characters are adults aged 20–25 in both uniforms. The same account choice appears in the picker, header and on the track. Promotions change the uniform, setting and frame while preserving the character’s face and hair. At a 320-pixel phone width the confirmation button stays visible while the learner browses the portraits. Verify every portrait pair, keyboard operation, and the full journey on a phone.
 
 Each map description names a concrete outcome from its exercises, and catalog updates preserve operator-edited descriptions.
+
+## View and edit your account
+
+Open **View account** from the signed-in header to see your name, email, saved portrait, account rank, points and next rank. Return to your previous screen with your route or draft intact. Edit your display name and sign-in email. Changing email requires your current password. The signed-in `PATCH /api/auth/me` accepts `{name,email,current_password?}`, returns `{user}`, and uses the existing 422 field errors for invalid details, an unavailable address or an incorrect password. Session ownership and origin checks apply. Changing email invalidates pending password resets.
+
+Your first character choice is available immediately. Each successful change of character, including the first selection, starts a 48-hour wait. Existing selections with no recorded change time can change once immediately. Reading or confirming the same character leaves the deadline alone. `GET` and `PUT /api/character` return `change_available_at` as a UTC timestamp or null. During the wait a different valid choice returns 409. Show the unlock time in the learner’s local time and allow changes at the deadline. Check concurrent writes, old accounts, independent accounts, reloads and the phone account journey.

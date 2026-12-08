@@ -192,3 +192,8 @@ The [served WebP](../web/images/night-yard.webp) is 960 × 640. The [icon licens
 - Put the next action and its consequence beside each choice from preview to practice. Optional credentials can wait until the learner wants them.
 - Replace all eight characters with young adult portraits and keep their identities through promotion. Existing accounts keep their chosen railway role.
 - **Commits** `git log --grep='Decision: D21'`
+
+## D22. Give each developer an account page
+
+- Put personal details, the saved portrait and account rank together. Require the current password to change the sign-in email. Start a 48-hour wait when a character choice is saved. Existing choices with no timestamp can change immediately.
+- **Commits** `git log --grep='Decision: D22'`
