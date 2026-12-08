@@ -32,7 +32,10 @@ test("a learner rebuilds a route, keeps progress and recovers a stale tab", { ti
   await page.locator("#next-title").filter({ hasText: /^REST API$/ }).waitFor();
   assert.equal(await page.locator("#quest-xp").innerText(), "25 XP");
   await staleTab.getByRole("button", mark).click();
-  await staleTab.getByRole("button", { name: "Load latest route" }).click();
+  const recover = staleTab.getByRole("button", { name: "Load latest route" });
+  await recover.waitFor();
+  assert.equal(await staleTab.locator("#route-changes details").count(), 0);
+  await recover.click();
   await station("API", staleTab).click();
   await staleTab.getByRole("button", { name: "Undo completion for API", exact: true }).waitFor();
 
@@ -49,6 +52,8 @@ test("a learner rebuilds a route, keeps progress and recovers a stale tab", { ti
   assert.match(await page.locator("#route-changes").innerText(), /Added Git/);
   assert.match(await page.locator("#route-changes").innerText(), /Removed Docker/);
   assert.match(await page.locator("#route-changes").innerText(), /Kept 1 completed step/);
+  assert.doesNotMatch(await page.locator("#route-changes").innerText(), /Your skill journal still includes|Current route XP changed/);
+
   await page.reload();
   await station("Git").waitFor();
   assert.equal(await page.locator("#quest-xp").innerText(), "25 XP");

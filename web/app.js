@@ -981,6 +981,10 @@ function minutesLabel(minutes) {
   return hours + " hr" + (remainder ? " " + remainder + " min" : "");
 }
 
+function routeXP(steps) {
+  return steps.reduce((sum, step) => sum + (step.done ? step.minutes : 0), 0);
+}
+
 function renderRoute() {
   ui["route-summary"].replaceChildren();
   ui["route-progress"].replaceChildren();
@@ -1013,7 +1017,7 @@ function renderRoute() {
   const targets = new Set([...(destination?.targets ?? []), ...snapshot.profile.added]);
 
   const completed = steps.filter((step) => step.done);
-  const xp = completed.reduce((sum, step) => sum + step.minutes, 0);
+  const xp = routeXP(steps);
   const totalMinutes = steps.reduce((sum, step) => sum + step.minutes, 0);
   ui["route-progress"].append(
     el("div", { class: "progress-caption" },
@@ -1633,7 +1637,6 @@ function prefersReducedMotion() {
 function animateProgress(previous, updated, skill, formerMarker) {
   if (prefersReducedMotion() || !previous.steps.length || !updated.steps.length) return;
   const fraction = ({ steps }) => steps.filter(({ done }) => done).length / steps.length;
-  const xp = ({ steps }) => steps.reduce((sum, step) => sum + (step.done ? step.minutes : 0), 0);
   const before = fraction(previous);
   const after = fraction(updated);
   if (before !== after) {
@@ -1642,7 +1645,7 @@ function animateProgress(previous, updated, skill, formerMarker) {
       { duration: 280, easing: "cubic-bezier(.2,.8,.2,1)" },
     );
   }
-  if (xp(previous) !== xp(updated)) {
+  if (routeXP(previous.steps) !== routeXP(updated.steps)) {
     document.getElementById("quest-xp")?.animate(
       [{ transform: "translateY(2px) scale(.95)" }, { transform: "translateY(-3px) scale(1.09)" }, { transform: "none" }],
       { duration: 260, easing: "ease-out" },
@@ -1674,9 +1677,11 @@ function showChanges(previous, current) {
   const after = new Map(current.steps.map((step) => [step.id, step]));
   const retainedBefore = [...before.keys()].filter((id) => after.has(id));
   const retainedAfter = [...after.keys()].filter((id) => before.has(id));
+  const added = current.steps.filter((step) => !before.has(step.id));
+  const removed = previous.steps.filter((step) => !after.has(step.id));
   const changes = [
-    ["Added", current.steps.filter((step) => !before.has(step.id))],
-    ["Removed", previous.steps.filter((step) => !after.has(step.id))],
+    ["Added", added],
+    ["Removed", removed],
     ["Reordered", retainedAfter.filter((id, index) => id !== retainedBefore[index]).map((id) => after.get(id))],
   ];
   const details = el("details", { class: "changes", open: "" }, el("summary", {}, "Route changes"));
@@ -1686,6 +1691,18 @@ function showChanges(previous, current) {
   if (changes.every(([, steps]) => steps.length === 0)) details.append(el("p", {}, "The same practice steps are in the same order."));
   const kept = current.steps.filter((step) => step.done && before.get(step.id)?.done).length;
   if (kept) details.append(el("p", {}, "Kept " + kept + " completed " + (kept === 1 ? "step." : "steps.")));
+  const offRoute = removed.filter((step) => step.done).map((step) => step.name);
+  const restored = added.filter((step) => step.done).map((step) => step.name);
+  const list = new Intl.ListFormat(document.documentElement.lang || "en");
+  if (offRoute.length) details.append(el("p", {}, "Your skill journal still includes " + list.format(offRoute) + "."));
+  if (restored.length) details.append(el("p", {}, "You’ve already completed " + list.format(restored) + "."));
+  const oldXP = routeXP(previous.steps);
+  const newXP = routeXP(current.steps);
+  if (oldXP !== newXP) details.append(el("p", {}, "Current route XP changed from " + oldXP + " to " + newXP + "."));
+  if (offRoute.length) details.append(action("Open skill journal", () => {
+    ui.journal.open = true;
+    ui.journal.querySelector("summary").focus();
+  }));
   container.append(details);
   ui["route-progress"].before(container);
 }

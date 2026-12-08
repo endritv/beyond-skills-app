@@ -1745,6 +1745,7 @@ test("a temporary remembered-route failure preserves its cache and keyboard retr
   await page.reload();
   await page.locator("#quest-xp").getByText("25 XP", { exact: true }).waitFor();
   assert.equal(await remembered(), saved.id);
+
 });
 
 test("a delayed remembered route cannot displace a newer draft, route, or account", {
@@ -1940,7 +1941,7 @@ test("a learner can act on a quiz result and find it again after a replan", {
   const page = await context.newPage();
   page.setDefaultTimeout(8_000);
   await seedCharacterAccount(page.request, origin, "Journal learner", "archivist-male");
-  await saveHostedFixture(page.request, origin, { goal_id: "inventory-api" });
+  const saved = await saveHostedFixture(page.request, origin, { goal_id: "inventory-api" });
   await page.goto(origin);
   await button(page, "Open " + inventory).tap();
   const learning = page.locator("#quest-detail .learning-panel");
@@ -1972,19 +1973,58 @@ test("a learner can act on a quiz result and find it again after a replan", {
   await button(page, "Undo completion for API").waitFor();
   assert.equal(await complete.count(), 0);
 
+  const changes = page.locator("#route-changes");
+  const journalSummary = page.locator("#journal summary");
+  const completed = page.locator("#journal-completed");
+  const completion = page.locator("#journal-activity").getByText("Completed API", { exact: true });
+  const xp = page.locator("#quest-xp");
   await button(page, "Edit starting point").tap();
   await page.getByLabel("Search skills").fill("API");
   await button(page, "Exclude · API").tap();
+
+  const path = origin + "/api/profiles/" + saved.id;
+  const failSave = async (route) => {
+    if (route.request().method() !== "PUT") return route.fallback();
+    await route.fulfill({ status: 503, json: { error: "Temporary rebuild failure." } });
+  };
+  await page.route(path, failSave);
   await button(page, "Rebuild route").tap();
+  await page.getByText("Could not save your changes. Temporary rebuild failure.", { exact: true }).waitFor();
+  assert.equal(await changes.locator("details").count(), 0);
+  await page.unroute(path, failSave);
+
+  await button(page, "Rebuild route").tap();
+  await changes.getByText("Your skill journal still includes API.", { exact: true }).waitFor();
+  await changes.getByText("Current route XP changed from 25 to 0.", { exact: true }).waitFor();
+  if (await page.locator("#journal").evaluate((element) => element.open)) await journalSummary.click();
+  const openJournal = button(changes, "Open skill journal");
+  await openJournal.focus();
+  await page.keyboard.press("Enter");
+  await completed.getByText("Off this route", { exact: true }).waitFor();
+  assert.equal(await journalSummary.evaluate((element) => element === document.activeElement), true);
   await page.locator("#quest-221").waitFor({ state: "detached" });
   await page.reload();
   await page.locator("#route-summary").getByText(inventory, { exact: true }).waitFor();
-  await page.locator("#journal summary").click();
+  assert.equal(await page.locator("#quest-221").count(), 0);
+  await journalSummary.click();
   await passed.getByText("API", { exact: true }).waitFor();
   assert.match(await passed.innerText(), /3 attempts/);
-  assert.match(await page.locator("#journal-completed").innerText(), /Off this route/);
-  assert.equal(await page.locator("#quest-xp").innerText(), "0 XP");
+  await completed.getByText("Off this route", { exact: true }).waitFor();
+  assert.equal(await xp.innerText(), "0 XP");
   await checkAccessibility(page);
+
+  await button(page, "Edit starting point").tap();
+  await button(page, "Remove API from excluded from route").tap();
+  await button(page, "Rebuild route").tap();
+  await changes.getByText("You’ve already completed API.", { exact: true }).waitFor();
+  await changes.getByText("Current route XP changed from 0 to 25.", { exact: true }).waitFor();
+  assert.equal(await xp.innerText(), "25 XP");
+  if (!(await page.locator("#journal").evaluate((element) => element.open))) {
+    await journalSummary.click();
+  }
+  await completed.getByText("On this route", { exact: true }).waitFor();
+  await completion.waitFor();
+  assert.equal(await completion.count(), 1);
 });
 
 test("registration validates all fields together and submits password confirmation", {
