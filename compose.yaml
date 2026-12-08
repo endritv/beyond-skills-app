@@ -7,7 +7,7 @@ services:
     environment:
       MP_MAX_MESSAGES: 50
   db:
-    image: postgres:18.7-bookworm
+    image: postgres:19.0-bookworm
     environment:
       POSTGRES_DB: switchyard
       POSTGRES_USER: postgres
