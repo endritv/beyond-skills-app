@@ -214,7 +214,8 @@ export function createAccountUI({
 
   function restoreDirectory(fromHistory = false) {
     const params = new URLSearchParams(location.search);
-    const hasPublicUrl = ["map", "q", "category"].some((key) => params.has(key));
+    const atHeading = location.hash === "#map-directory-title";
+    const hasPublicUrl = atHeading || ["map", "q", "category"].some((key) => params.has(key));
     if (!hasPublicUrl && !fromHistory) return false;
     if (fromHistory) openDirectory(false);
     ui["map-search"].value = params.get("q") || "";
@@ -225,7 +226,12 @@ export function createAccountUI({
     if (goal) showPreview(goal);
     else {
       if (params.has("map")) history.replaceState({ directory: true }, "", directoryUrl());
-      closePreview(fromHistory);
+      const returningToCard = picker.open || Boolean(history.state?.opener);
+      closePreview(fromHistory && (returningToCard || !atHeading));
+      if (atHeading && !returningToCard) {
+        ui["map-directory-title"].focus({ preventScroll: true });
+        ui["map-directory-title"].scrollIntoView({ block: "start" });
+      }
     }
     return hasPublicUrl;
   }
@@ -240,7 +246,8 @@ export function createAccountUI({
 
   function leaveDirectory() {
     const url = new URL(location.href);
-    if (!history.state?.directory && !["map", "q", "category"].some((key) => url.searchParams.has(key))) return;
+    if (url.hash === "#map-directory-title") url.hash = "";
+    else if (!history.state?.directory && !["map", "q", "category"].some((key) => url.searchParams.has(key))) return;
     for (const key of ["map", "q", "category"]) url.searchParams.delete(key);
     history.replaceState(null, "", url);
   }
@@ -828,7 +835,7 @@ export function createAccountUI({
   }
   window.addEventListener("popstate", () => {
     const params = new URLSearchParams(location.search);
-    if (picker.open || history.state?.directory || ["map", "q", "category"].some((key) => params.has(key))) {
+    if (picker.open || location.hash === "#map-directory-title" || history.state?.directory || ["map", "q", "category"].some((key) => params.has(key))) {
       restoreDirectory(true);
     }
   });

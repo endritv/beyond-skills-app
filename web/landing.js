@@ -3,7 +3,6 @@
 {
   const directory = document.getElementById("map-directory");
   const navigate = document.getElementById("open-map-directory");
-  const setup = document.getElementById("setup");
   const ordinaryClick = (event) => event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
   const canOpenDirectory = () => !navigate.hidden && !navigate.disabled;
   for (const link of document.querySelectorAll("[data-switchyard-home]")) {
@@ -16,16 +15,8 @@
   }
   for (const link of document.querySelectorAll("[data-browse-maps]")) {
     link.addEventListener("click", (event) => {
-      if (!ordinaryClick(event)) return;
-      if (!directory.hidden) {
-        event.preventDefault();
-        document.getElementById("map-directory-title").focus();
-      } else if (canOpenDirectory()) {
-        event.preventDefault();
+      if (ordinaryClick(event) && directory.hidden && canOpenDirectory()) {
         navigate.click();
-      } else if (!setup.hidden && !document.getElementById("workspace").hidden) {
-        event.preventDefault();
-        document.getElementById("setup-title").focus();
       }
     });
   }

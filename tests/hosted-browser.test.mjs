@@ -2325,7 +2325,24 @@ test("the signed-out landing page lets keyboard and phone learners reach the map
   const mobileContext = await browser.newContext({ viewport: { width: 320, height: 780 }, hasTouch: true, reducedMotion: "reduce" });
   const desktop = await desktopContext.newPage();
   const mobile = await mobileContext.newPage();
-  const directoryFocus = (page) => page.waitForFunction(() => document.activeElement.id === "map-directory-title");
+  const directoryInView = async (page) => {
+    await page.waitForFunction(() => {
+      const heading = document.querySelector("#map-directory-title");
+      const top = heading.getBoundingClientRect().top;
+      const firstCard = document.querySelector("#map-directory-content .map-card:not([hidden]) h4");
+      return document.activeElement === heading && top >= -1 && top <= 32 &&
+        firstCard?.getBoundingClientRect().bottom <= window.innerHeight;
+    });
+    assert.equal(new URL(page.url()).hash, "#map-directory-title");
+  };
+  const openFirstPath = async (page) => {
+    await button(page, "Explore Frontend Developer").click();
+    const route = page.locator("#map-preview .preview-route li");
+    await route.first().waitFor();
+    assert.ok(await route.count() > 1);
+    await button(page.locator("#map-preview"), "Close").click();
+    await page.locator("#map-preview").waitFor({ state: "hidden" });
+  };
   const browseCta = (page) => page.locator("#browse-learning-maps")
     .and(page.getByRole("link", { name: "Browse learning maps", exact: true }));
   const runningScenery = () => [".hero-effects", ".pixel-backdrop"].map(selector =>
@@ -2387,7 +2404,10 @@ test("the signed-out landing page lets keyboard and phone learners reach the map
   await button(desktop, "Pause scenery").waitFor();
   assert.deepEqual(await desktop.evaluate(runningScenery), [true, true]);
   await browseCta(desktop).press("Enter");
-  await directoryFocus(desktop);
+  await directoryInView(desktop);
+  await openFirstPath(desktop);
+  await desktop.getByRole("banner").getByRole("link", { name: "Learning maps" }).click();
+  await directoryInView(desktop);
   await desktop.getByLabel("Category").selectOption("Project");
   await desktop.locator("#map-directory-content .map-card:visible").first().waitFor();
   await button(desktop, "Clear map filters").press("Enter");
@@ -2396,7 +2416,7 @@ test("the signed-out landing page lets keyboard and phone learners reach the map
   await footer.getByRole("link", { name: "Back to top", exact: true }).press("Enter");
   await desktop.waitForFunction(() => location.hash === "#top");
   await footer.getByRole("link", { name: "Learning maps", exact: true }).press("Enter");
-  await directoryFocus(desktop);
+  await directoryInView(desktop);
 
   await mobile.bringToFront();
   await inspectLanding(mobile);
@@ -2406,7 +2426,13 @@ test("the signed-out landing page lets keyboard and phone learners reach the map
   assert.deepEqual(await mobile.evaluate(runningScenery), [false, false]);
   await checkAccessibility(mobile);
   await browseCta(mobile).tap();
-  await directoryFocus(mobile);
+  await directoryInView(mobile);
+  await mobile.getByRole("banner").getByRole("link", { name: "Learning maps" }).tap();
+  await directoryInView(mobile);
+  await openFirstPath(mobile);
+  const bookmarked = await mobileContext.newPage();
+  await bookmarked.goto(origin + "/#map-directory-title");
+  await directoryInView(bookmarked);
 });
 
 test("directory search and public previews survive browser history and reload", {

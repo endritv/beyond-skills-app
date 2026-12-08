@@ -436,7 +436,11 @@ function showDirectory(focus = true) {
   renderOwnedMaps();
   renderMobilePractice();
   notice();
-  if (focus) ui["map-directory-title"].focus();
+  if (focus) {
+    const title = ui["map-directory-title"];
+    title.focus({ preventScroll: true });
+    title.scrollIntoView({ block: "start" });
+  }
 }
 
 function showRoute() {

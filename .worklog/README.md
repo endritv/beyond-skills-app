@@ -153,7 +153,7 @@
 
 ## D17. Open the map directory and make registration easier to correct
 
-- **Choice** Lead with map discovery and keep sign-in in the header. Check registration fields in the browser and keep password confirmation there. Use a single compressed night-yard illustration, local icons and a few animated pixels.
+- **Choice** Link directly to the map directory heading. The navigation test checks that the cards actually come into view as well as where keyboard focus lands. Keep sign-in in the header, validate registration fields on submission and use a compressed night-yard illustration.
 - **Why** Visitors can see what they want to learn before signing up. A typing mistake can be fixed in place. A static illustration keeps the scene intact for learners who pause the motion. [Account journey](../docs/hosted-journeys.md#browse-and-save-a-map) Commits appear under `Decision: D17`.
 
 <details><summary>Night-yard artwork prompt (built-in image generation)</summary>

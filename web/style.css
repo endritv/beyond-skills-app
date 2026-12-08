@@ -956,6 +956,7 @@ body[data-scenery-motion="playing"] :is(.hero-effects span, .pixel-backdrop span
 .map-results-status { color: var(--muted); margin-top: .65rem; font-size: .85rem; }
 .directory-head { margin-bottom: 1.5rem; }
 .directory-head h2 { font: 850 clamp(1.75rem, 5vw, 3rem)/1.05 var(--reading); letter-spacing: -.06em; }
+#map-directory-title { scroll-margin-top: .75rem; }
 .directory-head p { color: var(--muted); margin-top: .45rem; }
 .map-group { margin-top: 1.7rem; }
 .map-group > h3 {
@@ -1118,9 +1119,7 @@ body[data-scenery-motion="playing"] :is(.hero-effects span, .pixel-backdrop span
 
 .developer-actions .guest-map-nav { display: none; }
 .hosted:not(.signed-in) .developer-nav #active-developer { display: none; }
-@media (min-width: 651px) {
-  .hosted:not(.signed-in) .developer-actions .guest-map-nav { display: inline-flex; }
-}
+.hosted:not(.signed-in) .developer-actions .guest-map-nav { display: inline-flex; }
 @media (min-width: 900px) {
   .directory-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(22rem, .98fr); align-items: end; gap: 1.5rem; }
   .directory-head, .map-filters { margin: 0; }
