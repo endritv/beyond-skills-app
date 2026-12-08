@@ -172,28 +172,28 @@ The [served WebP](../web/images/night-yard.webp) is 960 × 640. The [icon licens
 ## D18. Make background motion visible at reading distance
 
 - **Choice** Give the drifting pixels and engine cinders a longer path and stagger their starting positions. Keep the existing pause switch and reduced-motion setting.
-- **Why** The landing page looked still even when the switch said “Pause scenery.” The browser test now compares two rendered frames in the black gutter and checks that a paused frame stays still.
-- **Commits** `git log --grep='Decision: D18'`
+- **Why** The landing page looked still even when the switch said “Pause scenery.” The browser test now compares two rendered frames in the black gutter and checks that a paused frame stays still. Commits appear under `Decision: D18`.
 
 ## D19. Help a learner find a map, understand a miss and finish practice
 
 - **Choice** Store explanations alongside quiz content. Show the existing practice action at the point of success and keep account-wide passed checks in the journal. Give map previews public URLs and preserve the directory search.
-- **Why** The walkthrough exposed three obstacles in a single visit. A common search missed a relevant map, two wrong answers got the same hint and passing a quiz left the next action unclear. [Acceptance cases](../docs/spec.md#from-the-first-search-to-a-completed-exercise)
-- **Commits** `git log --grep='Decision: D19'`
+- **Why** The walkthrough exposed three obstacles in a single visit. A common search missed a relevant map, two wrong answers got the same hint and passing a quiz left the next action unclear. [Acceptance cases](../docs/spec.md#from-the-first-search-to-a-completed-exercise) Commits appear under `Decision: D19`.
 
 ## D20. Let learners try the railway and recover their account
 
 - **Choice** Use the Rust planner for the public preview, mark targets and prerequisites on the track, and move the character when saved practice changes. Validate account fields on submission and send expiring reset links by email.
-- **Why** A visitor can see how one known skill changes the route before signing up. A returning learner can recover access to that same progress. [Acceptance cases](../docs/spec.md#try-a-route-take-your-place-and-recover-an-account)
-- **Commits** `git log --grep='Decision: D20'`
+- **Why** A visitor can see how one known skill changes the route before signing up. A returning learner can recover access to that same progress. [Acceptance cases](../docs/spec.md#try-a-route-take-your-place-and-recover-an-account) Commits appear under `Decision: D20`.
 
 ## D21. Guide the first session and refresh the railway crew
 
 - Put the next action and its consequence beside each choice from preview to practice. Optional credentials can wait until the learner wants them.
-- Replace all eight characters with young adult portraits and keep their identities through promotion. Existing accounts keep their chosen railway role.
-- **Commits** `git log --grep='Decision: D21'`
+- Replace all eight characters with young adult portraits and keep their identities through promotion. Existing accounts keep their chosen railway role. Commits appear under `Decision: D21`.
 
 ## D22. Give each developer an account page
 
-- Put personal details, the saved portrait and account rank together. Require the current password to change the sign-in email. Start a 48-hour wait when a character choice is saved. Existing choices with no timestamp can change immediately. Engineering nicknames live in the character catalog so a rename preserves every saved choice and cooldown.
-- **Commits** `git log --grep='Decision: D22'`
+- Put personal details, the saved portrait and account rank together. Require the current password to change the sign-in email. Start a 48-hour wait when a character choice is saved. Existing choices with no timestamp can change immediately. Engineering nicknames live in the character catalog so a rename preserves every saved choice and cooldown. Commits appear under `Decision: D22`.
+
+## D23. Explain what happens to completed practice
+
+- Excluding a completed station lowered route XP without explaining where that work went. Show which practice remains in the journal and which completions return with a rebuilt route. [Review and acceptance cases](../docs/product-review.md#product-engineering-review-8-december-2026)
+- **Commits** `git log --grep='Decision: D23'`

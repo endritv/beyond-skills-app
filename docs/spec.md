@@ -80,6 +80,8 @@ The hosted starting-point editor lists owned routes. A read-only preview at `POS
 
 ## From the first search to a completed exercise
 
+After a successful rebuild, Route changes names previously completed stations that left the route and points to their saved practice in the skill journal. It names returning stations that are already complete and shows current-route XP before and after when the total changes. Exclude a completed API station from Inventory API, reload, then include it again. The route should go from 25 to 0 to 25 XP with one recorded completion. Removing an unfinished station creates no claim of saved practice. A failed or stale save must not show a new change summary.
+
 | Step | Learner flow | Acceptance |
 |---|---|---|
 | Discover a map | Search for “React developer” and open Frontend Developer. Share the preview or go Back. | All words must match somewhere across the searchable map details and skills, in any order and case. Category still applies. The public URL uses `map` for the goal ID and may include `q` and `category`. A fresh visit opens the preview without authentication. Back restores the filters and the opener's keyboard focus. Forward reopens it. Unknown map IDs leave a usable directory. |

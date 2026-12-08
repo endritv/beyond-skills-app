@@ -1,5 +1,19 @@
 # Switchyard product and engineering review
 
+## Product engineering review, 8 December 2026
+
+The brief asks the judge to see a skill profile, missing skills, an ordered path, how progress behaves when the path changes, and an agent doing useful work even when its model fails. The current walkthrough and automated checks cover all five. The most confusing result I could reproduce was losing visible XP after changing a route. [Proxify brief](challenge.md) · [Current evidence by requirement](proxify-checklist.md)
+
+| Priority | What happens today | Product decision and acceptance case |
+|---|---|---|
+| Shipped · Explain progress after a rebuild | In the in-app browser I completed API on the Inventory API route, earned 25 XP, then excluded API. The whole change summary read “Removed API.” Route XP fell to zero. | The summary now names completed practice that moved off the route and shows the change in route XP. Restore API and the learner sees the previous completion and 25 XP again. This uses the saved route snapshots and adds no new account data. |
+| Next · Coach the specific mistake | Two wrong answers to the API check already give different hints. The coach then receives the same station-level exercise and success check for both. Its built-in fallback therefore gives the same task. | Preserve the most recent misconception for an unresolved check. A learner who confuses request methods with response status should practice a different task from someone who confuses content type with status. Test both with the local model and with it unavailable. Asking for help must preserve attempts and XP. |
+| After that · Preview a saved route edit | Visitors can already try skills on a public map. On a saved route the learner sees the difference after pressing **Rebuild route**. | Show the draft’s changes and remaining practice time before saving. With API complete, mark SQL familiar and verify that SQL drops out, PostgreSQL remains and prior practice is kept. Cancel should leave the saved route untouched. Use the Rust planner for both preview and save. |
+
+For the submission recording, show API leaving and returning to the route, including the journal and XP. The existing video predates the new feedback. Keep the model success and failure cases on screen. Extensions are a tiebreaker, so a new badge would add less evidence than this sequence.
+
+The review used the project’s product-engineering skill. The browser observation shows a missing explanation. Whether the change helps learners understand XP still needs a learner check: ask someone where their completed API practice went before they open the journal. [Review skill](../.agents/skills/product-engineering/SKILL.md) · [Nielsen Norman Group on feedback after a user action](https://www.nngroup.com/articles/visibility-system-status/)
+
 Reviewed 7 December 2026 against commit `5a8ea52`. For the **9 December, 09:00 CET** deadline, fix route restoration first, make the next exercise easy to reach, then improve the coach on one demonstrable learning path. Proxify judges all five core capabilities, idiomatic Rust, and the agent’s behavior when a model call fails. Extra features break ties. [Challenge brief](challenge.md)
 
 ## Follow-up review after the five changes
