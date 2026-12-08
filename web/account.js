@@ -101,15 +101,40 @@ export function createAccountUI({
     picker.querySelector("#preview-save-note").textContent = document.body.classList.contains("signed-in")
       ? "Choose a character if needed, then review your starting skills."
       : "Sign in or create an account to set up your route.";
-    const route = playablePreview(goal);
     const credentials = el("details", "", "preview-credentials");
     credentials.id = "preview-credentials";
     const credentialContent = el("div");
     credentials.append(el("summary", "External credentials"), credentialContent);
-    credentials.addEventListener("toggle", function loadCredentials() {
-      if (!credentials.open) return;
-      credentials.removeEventListener("toggle", loadCredentials);
-      renderCredentials(credentialContent, goal.id, false);
+    let planned;
+    let planningFailed;
+    let rendered;
+    let tracksRequest;
+    const getTracks = (fetchJson) => tracksRequest ??= fetchJson("/api/learning/credentials").catch((error) => {
+      tracksRequest = undefined;
+      throw error;
+    });
+    function showCredentials() {
+      if (!credentials.open || rendered && planned === rendered) return;
+      if (!planned) {
+        const hint = el("p", planningFailed
+          ? "Retry the route preview to see matching credentials."
+          : "Waiting for your practice route…");
+        hint.setAttribute("role", "status");
+        credentialContent.replaceChildren(hint);
+        return;
+      }
+      rendered = planned;
+      const section = el("div");
+      credentialContent.replaceChildren(section);
+      renderCredentials(section, planned, { getTracks, targetIds: goal.targets });
+    }
+    credentials.addEventListener("toggle", () => { if (picker.open) showCredentials(); });
+    const route = playablePreview(goal, (steps, failed = false) => {
+      planned = steps;
+      planningFailed = failed;
+      credentialContent.replaceChildren();
+      rendered = undefined;
+      showCredentials();
     });
     const share = el("a", "Map preview link", "button button-quiet");
     share.href = directoryUrl(goal.id, new URL(location.pathname, location.origin));
@@ -130,7 +155,7 @@ export function createAccountUI({
     title.focus();
   }
 
-  function playablePreview(goal) {
+  function playablePreview(goal, onPlan) {
     const panel = el("section", "", "preview-practice");
     const choices = el("details", "", "preview-starting");
     choices.hidden = true;
@@ -176,6 +201,7 @@ export function createAccountUI({
       const revision = ++previewRevision;
       retry.hidden = true;
       message.textContent = "Planning your route…";
+      onPlan();
       try {
         const result = await request("/maps/" + encodeURIComponent(goal.id) + "/preview", "POST", {
           skills: Array.from(previewSkills, ([id, level]) => ({ id, level })),
@@ -191,10 +217,12 @@ export function createAccountUI({
           stop.append(el("strong", name), el("span", target ? "Target" : "Prerequisite", "preview-stop-role"), el("span", minutes + " min"));
           return stop;
         }));
+        onPlan(result.steps);
       } catch (error) {
         if (revision !== previewRevision || previewGoal !== goal || error.sessionExpired) return;
         message.textContent = "Could not plan the preview.";
         retry.hidden = false;
+        onPlan(undefined, true);
       }
     }
 

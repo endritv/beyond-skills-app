@@ -83,13 +83,13 @@ From a saved route, a learner can opt into a score comparison with other partici
 | Evidence attached to a skill | Add a link to a public example with a note about what it demonstrates. | It follows the skill across maps and is visible only to its owner until deliberately shared. |
 
 
-The current release already supports reading material, graded practice checks, two curated credential tracks, personal credentials and saved milestones. These follow-ups extend those records when learners need scheduling, evidence sharing, more issuers.
+The current release supports reading material, graded practice checks, issuer credentials matched to route skills, personal credentials and saved milestones.
 
 ## Standing and learning endpoints
 
 For a signed-in developer, `GET /api/maps/{goal_id}/standing` reads map comparison settings and `PUT` saves `{participating: true|false}`. The response contains participation, peer count, best personal score and the percentage of peers strictly below it. The percentage is null below the minimum cohort or while opted out. Removing the final saved route from that destination clears consent.
 
-`GET /api/learning/skills/{id}` returns station materials and any question. `POST /api/learning/skills/{id}/attempt` grades a submitted choice and saves the result for that account. The learning catalog lists shared credential tracks and the learner’s private additions. Preparation and a self-reported award have separate controls.
+`GET /api/learning/skills/{id}` returns station materials and any question. `POST /api/learning/skills/{id}/attempt` grades a submitted choice and saves the result for that account. In a map preview, open **External credentials** to see which skills each issuer assesses. Changing your starting levels updates the list. On a saved route, preparation and a self-reported award have separate controls. If a rebuild removes a matching skill, your saved milestones remain under **Other tracked credentials**.
 
 ## Acceptance coverage
 

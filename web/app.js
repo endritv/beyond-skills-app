@@ -569,10 +569,10 @@ function learningRequest(path, options = {}) {
     typeof options.body === "string" ? JSON.parse(options.body) : options.body);
 }
 
-async function paintCredentials(container, goalId, authenticated) {
+async function paintCredentials(container, steps, options) {
   const module = await learning;
   if (module && container.isConnected) {
-    module.renderCredentials(container, goalId, { authenticated, fetchJson: learningRequest });
+    module.renderCredentials(container, steps, { fetchJson: learningRequest, ...options });
   }
 }
 
@@ -1284,12 +1284,14 @@ function renderRouteCredentials() {
     credentialContext = undefined;
     return;
   }
-  const key = user.id + ":" + goalId;
+  const added = snapshot.profile.added;
+  const targetIds = [...(catalog.goals.find(({ id }) => id === goalId)?.targets ?? []), ...added];
+  const key = JSON.stringify([user.id, snapshot.id, goalId, added, snapshot.steps.map(({ id }) => id)]);
   if (credentialContext === key) return;
   credentialContext = key;
   const section = el("section", { class: "setup route-credentials" });
   region.replaceChildren(section);
-  paintCredentials(section, goalId, true);
+  paintCredentials(section, snapshot.steps, { authenticated: true, targetIds });
 }
 
 const rankMarks = {

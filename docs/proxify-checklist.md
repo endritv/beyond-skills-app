@@ -48,7 +48,7 @@ The five core rows each count once. A completed row has working behavior, a repe
 | Playable route and developer tiers | Six ranks, animated promotions, reduced motion, reversible XP and an opt-in comparison of distinct accounts on the same map. | [Rank journeys](../tests/rank.test.mjs) |
 | Learning material and knowledge checks | All 51 default-map stations link to learning material. The 24 graded checks have 48 answer-specific hints and offer coached practice after a miss. Passed checks stay in the account’s journal after a replan. | [Learning tests](../tests/learning.rs) · [Journal and coach tests](../tests/hosted.rs) |
 | Reuse starting skills | Preview which ratings from an owned route satisfy a second destination and choose which to copy. A new route starts with zero completed practice. | [Hosted journeys](../tests/hosted-browser.test.mjs) |
-| Credential preparation | Issuer links, individual preparation milestones, private personal credentials and a learner-reported award. | [Learning sources](learning-resources.md) |
+| Credential preparation | Each of the 23 default routes has a reviewed issuer match. Cards name the skills they cover, and a learner keeps saved milestones and awards when a route changes. | [Issuer pages](learning-resources.md#credential-issuers) · [Browser journeys](../tests/hosted-browser.test.mjs) |
 | Seeded catalog | Roles, projects, stacks, exercises and targets come from versioned catalog data. | [Catalog seed](../seeds/catalog-v1.json), [migrations](../migrations/) |
 
 The challenge uses extensions as a tiebreaker. Code idiomaticity and the quality of the agent experience are qualitative judging criteria. The repository supplies implementation and failure-path evidence for both.

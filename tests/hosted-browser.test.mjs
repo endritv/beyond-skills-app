@@ -132,6 +132,76 @@ async function login(page, account) {
   await page.locator("#active-developer").getByText(account.name, { exact: true }).waitFor();
 }
 
+test("credential recommendations follow the visible stations and preserve off-route progress", {
+  timeout: 50_000,
+  skip: !databaseUrl && !baseUrl,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 780 }, hasTouch: true, reducedMotion: "reduce" });
+  page.setDefaultTimeout(6_000);
+  await page.goto(origin + "/?map=python-data-stack");
+  const preview = page.locator("#map-preview");
+  await preview.locator(".preview-route li").first().waitFor();
+  const credentials = preview.locator("#preview-credentials");
+  await credentials.locator("summary").tap();
+  const sqlLink = region => region.locator('a[href="https://www.hackerrank.com/skills-verification/sql_basic"]');
+  const cka = region => region.locator('a[href*="/certification/cka/"]');
+  await sqlLink(credentials).waitFor();
+  assert.equal(await cka(credentials).count(), 0);
+  assert.equal(await credentials.locator('a[href*="/azure-fundamentals/"]').count(), 0);
+  const sqlCard = credentials.locator("article").filter({ has: sqlLink(page) });
+  assert.match(await sqlCard.innerText(), /On this route:\s*SQL\b/i);
+  await preview.getByText("Try starting skills", { exact: true }).tap();
+  await preview.getByLabel("Know SQL", { exact: true }).check();
+  await preview.locator(".preview-route").getByText("SQL", { exact: true }).waitFor({ state: "detached" });
+  await sqlLink(credentials).waitFor({ state: "detached" });
+  await preview.getByLabel("Know SQL", { exact: true }).uncheck();
+  await sqlLink(credentials).waitFor();
+  const knownSkills = preview.locator("input[type=checkbox]");
+  for (const checkbox of await knownSkills.all()) {
+    await checkbox.check();
+  }
+  for (const level of await preview.getByRole("combobox").all()) {
+    await level.selectOption("2");
+  }
+  await preview.getByText("Your starting skills meet this map’s requirements.", { exact: true }).waitFor();
+  await credentials.getByText(/no practice steps/i).waitFor();
+  assert.equal(await credentials.getByRole("link").count(), 0);
+  await button(preview, "Close").tap();
+  await button(page, "Explore Platform Engineer").tap();
+  await credentials.locator("summary").tap();
+  await cka(credentials).waitFor();
+  assert.equal(await sqlLink(credentials).count(), 0);
+  await button(preview, "Close").tap();
+  await button(page, "Explore Go HTTP Service").tap();
+  await credentials.locator("summary").tap();
+  const firstCredential = credentials.locator("article").first();
+  await firstCredential.locator('a[href$="/golang_basic"]').waitFor();
+
+  await seedCharacterAccount(page.request, origin, "Credential learner", "mechanist-female");
+  await saveHostedFixture(page.request, origin, { goal_id: "python-data-stack" });
+  await page.goto(origin);
+  await button(page, "Open Python Data Stack").tap();
+  const portfolio = page.locator("#route-credentials");
+  const tracked = portfolio.locator("article").filter({ has: sqlLink(page) });
+  await tracked.getByRole("checkbox").first().check();
+  await tracked.getByText("Progress saved.", { exact: true }).waitFor();
+  await button(page, "Edit starting point").tap();
+  await page.getByLabel("Search skills").fill("SQL");
+  await button(page, "Exclude · SQL").tap();
+  await button(page, "Rebuild route").tap();
+  await page.locator("#quest-92").waitFor({ state: "detached" });
+  const history = portfolio.locator("details").filter({ has: page.getByText("Other tracked credentials", { exact: true }) });
+  await history.locator("summary").waitFor();
+  assert.equal(await sqlLink(history).count(), 1);
+  await page.reload();
+  await history.locator("summary").tap();
+  assert.equal(await cka(portfolio).count(), 0);
+  assert.equal(await tracked.getByRole("checkbox").first().isChecked(), true);
+});
+
 test("a playable preview ignores stale ratings and carries the chosen draft through signup", {
   timeout: 55_000,
   skip: !databaseUrl && !baseUrl ? "set TEST_DATABASE_URL or SWITCHYARD_TEST_URL for the account edition" : false,

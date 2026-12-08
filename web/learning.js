@@ -228,13 +228,21 @@ export async function renderSkillLearning(
   }
 }
 
-function trackPanel(track, authenticated, fetchJson, onRemoved) {
+function credentialCard(track, skills) {
   const card = element("article");
   const heading = element("h4", track.name);
   const reading = element("p");
-  const link = externalLink("Visit " + track.issuer, track.url);
+  const issuer = element("p", track.issuer);
+  const link = externalLink("Credential page for " + track.name, track.url);
   reading.append(link);
-  card.append(heading, reading);
+  card.append(heading, issuer);
+  if (skills?.length) card.append(element("p", "On this route: " + skills.join(", ")));
+  card.append(reading);
+  return { card, heading, issuer, link };
+}
+
+function trackPanel(track, fetchJson, onRemoved, skills) {
+  const { card, heading, issuer, link } = credentialCard(track, skills);
   const checklist = element("fieldset");
   checklist.append(element("legend", "Preparation milestones"));
   const award = element("fieldset");
@@ -268,7 +276,6 @@ function trackPanel(track, authenticated, fetchJson, onRemoved) {
     input.checked = item.id === "earned"
       ? track.self_reported_earned
       : completed.has(item.id);
-    input.disabled = !authenticated;
     label.append(input, document.createTextNode(item.label));
     (item.id === "earned" ? award : checklist).append(label);
     input.addEventListener("change", async () => {
@@ -297,11 +304,12 @@ function trackPanel(track, authenticated, fetchJson, onRemoved) {
     });
   });
   card.append(checklist, award, feedback);
-  if (track.personal && authenticated) {
+  if (track.personal) {
     card.append(
       personalCredentialForm(fetchJson, (updated) => {
         heading.textContent = updated.name;
-        link.textContent = "Visit " + updated.issuer;
+        issuer.textContent = updated.issuer;
+        link.textContent = "Credential page for " + updated.name;
         link.href = updated.url;
         meter.setAttribute("aria-label", updated.name + " preparation");
       }, track),
@@ -405,8 +413,8 @@ function removeCredentialControl(track, fetchJson, onRemoved) {
 
 export async function renderCredentials(
   container,
-  goalId,
-  { authenticated = false, fetchJson = fetchLearning } = {},
+  steps,
+  { authenticated = false, targetIds = [], fetchJson = fetchLearning, getTracks = (fetchJson) => fetchJson("/api/learning/credentials") } = {},
 ) {
   container.classList.add("learning-panel");
   const heading = element("h3", "External credentials");
@@ -415,13 +423,35 @@ export async function renderCredentials(
     "Track preparation and record an award when you receive it. The issuer grants the credential.",
   );
   const content = status("Loading credential tracks…");
-  container.replaceChildren(heading, intro, content);
+  container.replaceChildren(...(authenticated ? [heading, intro] : []), content);
   try {
-    const result = await fetchJson("/api/learning/credentials");
-    const tracks = [...result.credentials].sort((a, b) =>
-      Number(b.goal_ids.includes(goalId)) - Number(a.goal_ids.includes(goalId)),
-    );
+    const { credentials: tracks } = await getTracks(fetchJson);
+    if (!container.isConnected) return;
+    const shared = tracks.filter((track) => !track.personal);
+    const targets = new Set(targetIds);
+    const matches = shared.map((track) => {
+      const overlap = steps.filter(({ id }) => track.skill_ids?.includes(id));
+      return { track, overlap, targetMatch: overlap.some(({ id }) => targets.has(id)) };
+    });
+    matches.sort((a, b) => Number(b.targetMatch) - Number(a.targetMatch));
+    const recommendations = element("section");
+    const other = [];
+    if (authenticated) recommendations.append(element("h4", "Recommended for this route"));
+    let count = 0;
+    for (const { track, overlap } of matches) {
+      if (overlap.length) {
+        count++;
+        const skills = overlap.map(({ name }) => name);
+        recommendations.append(authenticated ? trackPanel(track, fetchJson, undefined, skills) : credentialCard(track, skills).card);
+      } else if (authenticated && (track.completed_items.length || track.self_reported_earned)) {
+        other.push(track);
+      }
+    }
+    if (!count) recommendations.append(element("p", steps.length
+      ? "No reviewed credentials match the skills on this route."
+      : "No credentials to recommend because this route has no practice steps."));
     const list = element("div");
+    list.append(recommendations);
     if (authenticated) {
       const personal = element("section");
       const personalTracks = element("div");
@@ -434,7 +464,7 @@ export async function renderCredentials(
       };
       const appendPersonal = (track) => {
         empty.hidden = true;
-        personalTracks.append(trackPanel(track, true, fetchJson, onRemoved));
+        personalTracks.append(trackPanel(track, fetchJson, onRemoved));
       };
       const addForm = personalCredentialForm(fetchJson, appendPersonal);
       personal.append(
@@ -445,15 +475,22 @@ export async function renderCredentials(
         personalTracks,
       );
       tracks.filter((track) => track.personal).forEach(appendPersonal);
-      list.append(personal, element("h4", "Shared issuer tracks"));
+      list.append(personal);
+      if (other.length) {
+        const tracked = element("details");
+        tracked.append(element("summary", "Other tracked credentials"), ...other.map((track) => trackPanel(track, fetchJson)));
+        list.append(tracked);
+      }
     } else {
       list.append(element("p", "Sign in to save credential progress."));
     }
-    tracks.filter((track) => !track.personal).forEach((track) => {
-      list.append(trackPanel(track, authenticated, fetchJson));
-    });
     content.replaceWith(list);
   } catch (error) {
-    content.textContent = error.message;
+    if (!container.isConnected || error.sessionExpired) return;
+    content.textContent = "Could not load credential tracks.";
+    const retry = element("button", "Retry credentials");
+    retry.type = "button";
+    retry.addEventListener("click", () => renderCredentials(container, steps, { authenticated, targetIds, fetchJson, getTracks }));
+    content.after(retry);
   }
 }
