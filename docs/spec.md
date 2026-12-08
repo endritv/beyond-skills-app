@@ -106,6 +106,8 @@ Each map description names a concrete outcome from its exercises, and catalog up
 
 ## View and edit your account
 
+Account progress includes a count of saved routes and the number of distinct skills with recorded practice across those routes. Practicing the same skill on two routes counts once. A new account shows zero for both. The authenticated character response carries these as `progress: {saved_routes, practiced_skills}` alongside the rank.
+
 Open **View account** from the signed-in header to see your name, email, saved portrait, account rank, points and next rank. Return to your previous screen with your route or draft intact. Edit your display name and sign-in email. Changing email requires your current password. The signed-in `PATCH /api/auth/me` accepts `{name,email,current_password?}`, returns `{user}`, and uses the existing 422 field errors for invalid details, an unavailable address or an incorrect password. Session ownership and origin checks apply. Changing email invalidates pending password resets.
 
 Your first character choice is available immediately. Each successful change of character, including the first selection, starts a 48-hour wait. Existing selections with no recorded change time can change once immediately. Reading or confirming the same character leaves the deadline alone. `GET` and `PUT /api/character` return `change_available_at` as a UTC timestamp or null. During the wait a different valid choice returns 409. Show the unlock time in the learner’s local time and allow changes at the deadline. Check concurrent writes, old accounts, independent accounts, reloads and the phone account journey.

@@ -284,14 +284,16 @@ impl Auth {
         &self,
         headers: &HeaderMap,
         account_id: Uuid,
+        email: &str,
         verified_hash: &str,
     ) -> Result<HeaderValue, AuthError> {
         let mut transaction = self.pool.begin().await.map_err(|_| unavailable())?;
-        // A reset that changes the hash invalidates any password verified before it committed.
+        // An address or password change invalidates verification against the earlier credentials.
         sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM accounts WHERE id = $1 AND password_hash = $2 FOR NO KEY UPDATE",
+            "SELECT id FROM accounts WHERE id = $1 AND email = $2 AND password_hash = $3 FOR NO KEY UPDATE",
         )
         .bind(account_id)
+        .bind(email)
         .bind(verified_hash)
         .fetch_optional(&mut *transaction)
         .await
@@ -373,7 +375,7 @@ where
 
 pub fn router() -> Router<Auth> {
     Router::new()
-        .route("/me", get(me))
+        .route("/me", get(me).patch(settings::update))
         .route("/register", post(register))
         .route("/login", post(login))
         .route("/logout", post(logout))
@@ -536,7 +538,7 @@ async fn login(
     };
 
     let cookie = auth
-        .start_verified_session(&headers, id, &verified_hash)
+        .start_verified_session(&headers, id, &email, &verified_hash)
         .await?;
     Ok(user_response(
         StatusCode::OK,
@@ -1054,7 +1056,7 @@ mod tests {
             StatusCode::OK
         );
         assert_eq!(
-            auth.start_verified_session(&HeaderMap::new(), owner_id, &stale_hash)
+            auth.start_verified_session(&HeaderMap::new(), owner_id, &email, &stale_hash)
                 .await
                 .unwrap_err()
                 .0,
@@ -1119,4 +1121,5 @@ mod tests {
     }
 }
 mod recovery;
+mod settings;
 mod validation;

@@ -6,6 +6,7 @@ use axum::{
     http::{HeaderMap, Method, Request, StatusCode, header},
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use sqlx::postgres::{PgPool, PgPoolOptions};
 use switchyard::{coach::Coach, hosted_app};
 use tower::ServiceExt;
@@ -61,6 +62,216 @@ async fn request_as(
         serde_json::from_slice(&bytes).unwrap()
     };
     (parts.status, parts.headers, payload)
+}
+
+#[tokio::test]
+async fn account_settings_check_ownership_and_invalidate_resets_only_on_email_change() {
+    let Some((administrator, pool, schema)) = isolated_database().await else {
+        return;
+    };
+    let app = router(&pool).await;
+    let old_email = "original@example.invalid";
+    let new_email = "updated@example.invalid";
+    let occupied = "occupied@example.invalid";
+    let owner = authenticate(&app, "register", old_email).await;
+    let other = authenticate(&app, "register", occupied).await;
+    let original = request(&app, Method::GET, "/api/auth/me", Some(&owner), None)
+        .await
+        .2;
+    let owner_id = original["user"]["id"].as_str().unwrap();
+    let owner_uuid = Uuid::parse_str(owner_id).unwrap();
+    let patch = |cookie, body| request(&app, Method::PATCH, "/api/auth/me", cookie, Some(body));
+    let payload = json!({"name":"Renamed learner","email":new_email});
+    assert_eq!(
+        patch(None, payload.clone()).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let forbidden = Request::builder()
+        .uri("/api/auth/me")
+        .method(Method::PATCH)
+        .header(header::ORIGIN, "https://foreign.example")
+        .header("X-Switchyard-Request", "1")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::COOKIE, &owner)
+        .body(Body::from(payload.to_string()))
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(forbidden).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+    let stale = request_as(
+        &app,
+        Method::PATCH,
+        "/api/auth/me",
+        Some(&other),
+        Some(owner_id),
+        Some(payload.clone()),
+    )
+    .await;
+    assert_eq!(stale.0, StatusCode::CONFLICT);
+    assert_eq!(stale.2["code"], "account_changed");
+
+    let invalid = patch(Some(&owner), json!({"name":" ", "email":"bad"})).await;
+    assert_eq!(invalid.0, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(invalid.2["errors"]["name"][0].is_string());
+    assert!(invalid.2["errors"]["email"][0].is_string());
+    let missing = patch(Some(&owner), payload).await;
+    assert_eq!(missing.0, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(missing.2["errors"]["current_password"][0].is_string());
+    let wrong = patch(
+        Some(&owner),
+        json!({"name":"Renamed learner","email":new_email,"current_password":"wrong"}),
+    )
+    .await;
+    assert_eq!(wrong.0, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(wrong.2["errors"]["current_password"][0].is_string());
+    let occupied_result = patch(
+        Some(&owner),
+        json!({"name":"Wrong name","email":occupied,"current_password":PASSWORD}),
+    )
+    .await;
+    assert_eq!(occupied_result.0, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(occupied_result.2["errors"]["email"][0].is_string());
+    assert_eq!(
+        request(&app, Method::GET, "/api/auth/me", Some(&owner), None)
+            .await
+            .2,
+        original
+    );
+
+    let token = "a".repeat(64);
+    store_reset(&pool, owner_uuid, &token).await;
+    let renamed = patch(
+        Some(&owner),
+        json!({"name":"  Renamed learner  ","email":" ORIGINAL@EXAMPLE.INVALID "}),
+    )
+    .await;
+    assert_eq!(renamed.0, StatusCode::OK);
+    assert_eq!(
+        renamed.2["user"],
+        json!({"id":owner_id, "name":"Renamed learner","email":old_email})
+    );
+    assert!(has_reset(&pool, owner_uuid).await);
+    let updated = patch(Some(&owner), json!({"name":"Renamed learner","email":" UPDATED@EXAMPLE.INVALID ","current_password":PASSWORD})).await;
+    assert_eq!(updated.0, StatusCode::OK);
+    assert_eq!(updated.2["user"]["email"], new_email);
+    assert!(!updated.1.contains_key(header::SET_COOKIE));
+    assert!(!has_reset(&pool, owner_uuid).await);
+    assert_eq!(
+        request(
+            &app,
+            Method::POST,
+            "/api/auth/reset-password",
+            None,
+            Some(reset_form(&token))
+        )
+        .await
+        .0,
+        StatusCode::UNPROCESSABLE_ENTITY,
+    );
+    assert_eq!(
+        request(&app, Method::GET, "/api/auth/me", Some(&owner), None)
+            .await
+            .2,
+        updated.2
+    );
+    assert_eq!(
+        request(&app, Method::GET, "/api/auth/me", Some(&other), None)
+            .await
+            .2["user"]["email"],
+        occupied
+    );
+    let old_login = request(
+        &app,
+        Method::POST,
+        "/api/auth/login",
+        None,
+        Some(json!({"email":old_email, "password":PASSWORD})),
+    )
+    .await;
+    assert_eq!(old_login.0, StatusCode::UNAUTHORIZED);
+    authenticate(&app, "login", new_email).await;
+    drop(app);
+    close_database(administrator, pool, &schema).await;
+}
+
+async fn store_reset(pool: &PgPool, id: Uuid, token: &str) {
+    sqlx::query(
+        "INSERT INTO auth_password_resets (account_id, digest, expires_at)
+        VALUES ($1, $2, now() + interval '1 hour')",
+    )
+    .bind(id)
+    .bind(Sha256::digest(token).to_vec())
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+async fn has_reset(pool: &PgPool, id: Uuid) -> bool {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM auth_password_resets WHERE account_id = $1)")
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+fn reset_form(token: &str) -> Value {
+    json!({"token":token, "password":"replacement password", "password_confirmation":"replacement password"})
+}
+
+#[tokio::test]
+async fn password_reset_and_email_change_cannot_both_commit() {
+    let Some((administrator, pool, schema)) = isolated_database().await else {
+        return;
+    };
+    let app = router(&pool).await;
+    let before_email = "before@example.invalid";
+    let after_email = "after@example.invalid";
+    let owner = authenticate(&app, "register", before_email).await;
+    let id = sqlx::query_scalar("SELECT id FROM accounts WHERE email = $1")
+        .bind(before_email)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let token = "b".repeat(64);
+    store_reset(&pool, id, &token).await;
+    let (change, reset) = tokio::join!(
+        request(
+            &app,
+            Method::PATCH,
+            "/api/auth/me",
+            Some(&owner),
+            Some(json!({
+                "name": "Edited account", "email": after_email, "current_password": PASSWORD
+            }))
+        ),
+        request(
+            &app,
+            Method::POST,
+            "/api/auth/reset-password",
+            None,
+            Some(reset_form(&token))
+        )
+    );
+    let persisted: String = sqlx::query_scalar("SELECT email FROM accounts WHERE id = $1")
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    if change.0 == StatusCode::OK {
+        assert_eq!(reset.0, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(persisted, after_email);
+    } else {
+        assert!(matches!(
+            change.0,
+            StatusCode::UNAUTHORIZED | StatusCode::UNPROCESSABLE_ENTITY
+        ));
+        assert_eq!(reset.0, StatusCode::OK);
+        assert_eq!(persisted, before_email);
+    }
+    assert!(!has_reset(&pool, id).await);
+    drop(app);
+    close_database(administrator, pool, &schema).await;
 }
 
 #[tokio::test]
@@ -681,6 +892,160 @@ async fn hosted_accounts_own_their_profiles_and_public_counts_follow_distinct_ac
 const STANDING: &str = "/api/maps/frontend-developer/standing";
 const CHARACTER: &str = "/api/character";
 
+async fn expire_character_cooldown(pool: &PgPool, email: &str) {
+    sqlx::query("UPDATE accounts SET character_changed_at = clock_timestamp() - interval '48 hours' WHERE email = $1")
+        .bind(email)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn character_changes_require_a_forty_eight_hour_cooldown() {
+    let Some((administrator, pool, schema)) = isolated_database().await else {
+        return;
+    };
+    let app = router(&pool).await;
+    let owner_email = "cooldown@example.invalid";
+    let other_email = "legacy-character@example.invalid";
+    let owner = authenticate(&app, "register", owner_email).await;
+    let other = authenticate(&app, "register", other_email).await;
+    let initial = request(&app, Method::GET, CHARACTER, Some(&owner), None)
+        .await
+        .2;
+    assert_eq!(initial.get("change_available_at"), Some(&Value::Null));
+    let selection = |character_id| Some(json!({"character_id":character_id}));
+    let (status, _, first) = request(
+        &app,
+        Method::PUT,
+        CHARACTER,
+        Some(&owner),
+        selection("cartographer-male"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let deadline = first["change_available_at"].as_str().unwrap();
+    assert!(deadline.ends_with('Z'));
+    let exact_wait: bool = sqlx::query_scalar(
+        "SELECT $1::TEXT::TIMESTAMPTZ = character_changed_at + interval '48 hours' FROM accounts WHERE email = $2",
+    ).bind(deadline).bind(owner_email).fetch_one(&pool).await.unwrap();
+    assert!(exact_wait);
+    let (status, _, rejected) = request(
+        &app,
+        Method::PUT,
+        CHARACTER,
+        Some(&owner),
+        selection("archivist-female"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(rejected["change_available_at"], deadline);
+    let (status, _, retry) = request(
+        &app,
+        Method::PUT,
+        CHARACTER,
+        Some(&owner),
+        selection("cartographer-male"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(retry, first);
+
+    sqlx::query("UPDATE accounts SET character_id = 'signal-keeper-male' WHERE email = $1")
+        .bind(other_email)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let legacy = request(&app, Method::GET, CHARACTER, Some(&other), None)
+        .await
+        .2;
+    assert_eq!(legacy["selected_id"], "signal-keeper-male");
+    assert_eq!(legacy.get("change_available_at"), Some(&Value::Null));
+    let (status, _, unchanged) = request(
+        &app,
+        Method::PUT,
+        CHARACTER,
+        Some(&other),
+        selection("signal-keeper-male"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(unchanged, legacy);
+    let (status, _, changed) = request(
+        &app,
+        Method::PUT,
+        CHARACTER,
+        Some(&other),
+        selection("mechanist-female"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(changed["selected_id"], "mechanist-female");
+    assert!(changed["change_available_at"].is_string());
+    assert_eq!(
+        request(&app, Method::GET, CHARACTER, Some(&owner), None)
+            .await
+            .2,
+        first
+    );
+
+    sqlx::query("UPDATE accounts SET character_changed_at = clock_timestamp() - interval '47 hours 59 minutes' WHERE email = $1")
+        .bind(owner_email).execute(&pool).await.unwrap();
+    assert_eq!(
+        request(
+            &app,
+            Method::PUT,
+            CHARACTER,
+            Some(&owner),
+            selection("archivist-female")
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    expire_character_cooldown(&pool, owner_email).await;
+    let (left, right) = tokio::join!(
+        request(
+            &app,
+            Method::PUT,
+            CHARACTER,
+            Some(&owner),
+            selection("archivist-female")
+        ),
+        request(
+            &app,
+            Method::PUT,
+            CHARACTER,
+            Some(&owner),
+            selection("signal-keeper-female")
+        ),
+    );
+    let (success, loser) = if left.0 == StatusCode::OK {
+        (left, right)
+    } else {
+        (right, left)
+    };
+    assert_eq!((success.0, loser.0), (StatusCode::OK, StatusCode::CONFLICT));
+    assert_eq!(
+        success.2["change_available_at"],
+        loser.2["change_available_at"]
+    );
+    assert_eq!(
+        request(&app, Method::GET, CHARACTER, Some(&owner), None)
+            .await
+            .2,
+        success.2
+    );
+    assert_eq!(
+        request(&app, Method::GET, CHARACTER, Some(&other), None)
+            .await
+            .2,
+        changed
+    );
+    drop(app);
+    close_database(administrator, pool, &schema).await;
+}
+
 #[tokio::test]
 async fn hosted_journal_preserves_account_passes_across_destinations() {
     let Some((administrator, pool, schema)) = isolated_database().await else {
@@ -1030,6 +1395,10 @@ async fn hosted_character_selection_is_private_and_reflects_the_best_route() {
     assert!(unselected["selected_id"].is_null());
     let common = json!({"tier":"Common", "points":0, "next_tier":"Uncommon", "next_at":6, "veteran_uniform":false});
     assert_eq!(unselected["rank"], common);
+    assert_eq!(
+        unselected["progress"],
+        json!({"saved_routes":0,"practiced_skills":0})
+    );
     let mut expected = Vec::new();
     for (slug, archetype) in [
         ("cartographer", "Cartographer"),
@@ -1046,11 +1415,15 @@ async fn hosted_character_selection_is_private_and_reflects_the_best_route() {
 
     let mut chosen = unselected.clone();
     for choice in &expected {
+        if !chosen["selected_id"].is_null() {
+            expire_character_cooldown(&pool, "character@example.invalid").await;
+        }
         let selection = json!({"character_id": choice["id"]});
         let (status, _, saved) =
             request(&app, Method::PUT, CHARACTER, Some(&owner), Some(selection)).await;
         assert_eq!(status, StatusCode::OK);
         chosen["selected_id"] = choice["id"].clone();
+        chosen["change_available_at"] = saved["change_available_at"].clone();
         assert_eq!(saved, chosen);
         assert_eq!(
             request(&app, Method::GET, CHARACTER, Some(&owner), None)
@@ -1103,13 +1476,18 @@ async fn hosted_character_selection_is_private_and_reflects_the_best_route() {
             .2,
         unselected
     );
-    save_profile(&app, &other, scored_profile(&[3, 3, 3])).await;
+    let (foreign_route, foreign_snapshot) =
+        save_profile(&app, &other, scored_profile(&[3, 3, 3])).await;
+    assert_eq!(request(&app, Method::PUT, &format!("{foreign_route}/progress"), Some(&other), Some(json!({
+        "version": foreign_snapshot["version"], "skill_id": foreign_snapshot["next_id"], "done": true
+    }))).await.0, StatusCode::OK);
     let (_, _, still_chosen) = request(&app, Method::GET, CHARACTER, Some(&owner), None).await;
     assert_eq!(still_chosen, chosen);
 
     let (route, snapshot) = save_profile(&app, &owner, scored_profile(&[2])).await;
     let mut lower = scored_profile(&[1]);
     lower["goal_id"] = json!("inventory-api");
+    lower["added"] = json!([snapshot["next_id"]]);
     let (lower_route, mut lower_snapshot) = save_profile(&app, &owner, lower).await;
     assert_eq!(
         request(&app, Method::GET, CHARACTER, Some(&owner), None)
@@ -1134,7 +1512,11 @@ async fn hosted_character_selection_is_private_and_reflects_the_best_route() {
     let promoted = json!({"tier":"Uncommon", "points":6, "next_tier":"Rare", "next_at":15, "veteran_uniform":false});
     let (_, _, current) = request(&app, Method::GET, CHARACTER, Some(&owner), None).await;
     assert_eq!(current["rank"], promoted);
-    let lower_skill = lower_snapshot["next_id"].clone();
+    assert_eq!(
+        current["progress"],
+        json!({"saved_routes":2,"practiced_skills":1})
+    );
+    let lower_skill = snapshot["next_id"].clone();
     for done in [true, false] {
         let change =
             json!({"version":lower_snapshot["version"], "skill_id":lower_skill, "done":done});
@@ -1163,6 +1545,7 @@ async fn hosted_character_selection_is_private_and_reflects_the_best_route() {
             .2,
         current
     );
+    expire_character_cooldown(&pool, "character@example.invalid").await;
     let (status, _, changed) = request_as(
         &app,
         Method::PUT,
