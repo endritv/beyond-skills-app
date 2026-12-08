@@ -1152,6 +1152,9 @@ test("the required character picker preserves the first preview and pending map 
 
   const candidate = await chooseCharacterRadio(page, "mechanist-female");
   await summary.getByRole("img", { name: "Mechanist, Female", exact: true }).waitFor();
+  const confirmBounds = await confirm.boundingBox();
+  assert.ok(confirmBounds && confirmBounds.y >= 0 &&
+    confirmBounds.y + confirmBounds.height <= page.viewportSize().height, "Confirm fits the phone after selecting a portrait");
   await summary.getByText("Account rank: Common", { exact: true }).waitFor();
   await summary.getByRole("progressbar", { name: "Progress to Uncommon", exact: true }).waitFor();
   await page.keyboard.press("Escape");

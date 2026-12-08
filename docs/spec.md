@@ -100,6 +100,6 @@ The hosted starting-point editor lists owned routes. A read-only preview at `POS
 
 A first-time visitor can tell what a map contains, try a starting skill and identify when the route will be saved. The preview puts the practice route before optional credentials. A learner who registers from a map sees the destination through character selection and can build a route with the selected skills or start with none. A returning learner can find their saved route and its next exercise. The exercise explains when to record practice and where a quiz result goes.
 
-All eight railway characters are adults aged 20–25 in both uniforms. The same account choice appears in the picker, header and on the track. Promotions change the uniform, setting and frame while preserving the character’s face and hair. Verify every portrait pair, keyboard operation, and the full journey on a phone.
+All eight railway characters are adults aged 20–25 in both uniforms. The same account choice appears in the picker, header and on the track. Promotions change the uniform, setting and frame while preserving the character’s face and hair. At a 320-pixel phone width the confirmation button stays visible while the learner browses the portraits. Verify every portrait pair, keyboard operation, and the full journey on a phone.
 
 Each map description names a concrete outcome from its exercises, and catalog updates preserve operator-edited descriptions.

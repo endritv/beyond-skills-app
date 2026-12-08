@@ -1120,6 +1120,16 @@ body[data-scenery-motion="playing"] :is(.hero-effects span, .pixel-backdrop span
   color: var(--ink);
   box-shadow: 5px 5px #090a0a;
 }
+@media (min-height: 450px) {
+  .character-picker[open], #character-form {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .character-picker[open] { overflow: hidden; }
+  .character-scroll { overflow-y: auto; overscroll-behavior: contain; padding: .25rem; }
+  .character-picker .picker-head, .character-actions, .character-status { flex-shrink: 0; }
+}
 .character-picker::backdrop { background: #0a0b0cdf; }
 .character-grid {
   display: grid;
@@ -1194,7 +1204,7 @@ body[data-scenery-motion="playing"] :is(.hero-effects span, .pixel-backdrop span
 }
 .character-selection-copy strong { color: var(--ink); font-size: .9rem; }
 @media (max-width: 580px) and (min-height: 520px) {
-  .character-picker:has(.character-selection-summary:not([hidden])) { scroll-padding-top: 7.5rem; }
+  .character-scroll:has(.character-selection-summary:not([hidden])) { scroll-padding-top: 7.5rem; }
   .character-selection-summary { position: sticky; top: 0; z-index: 2; }
 }
 #character-rank-progress {

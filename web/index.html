@@ -257,23 +257,25 @@
         <h2 id="character-title">Choose your character</h2>
         <button type="button" class="button button-small" id="close-character">Close</button>
       </div>
-      <p class="picker-note">Your character marks your next practice stop. Pick a portrait you like. You can change it later.</p>
-      <p id="character-pending-map" class="picker-note" hidden></p>
-      <div id="character-selection-summary" class="character-selection-summary" hidden>
-        <span id="character-selection-portrait" class="character-portrait character-selection-portrait">
-          <img id="character-selection-image" alt="">
-        </span>
-        <div class="character-selection-copy">
-          <strong id="character-selection-tier"></strong>
-          <p id="character-points"></p>
-          <progress id="character-rank-progress" aria-describedby="character-next-rank"></progress>
-          <p id="character-next-rank"></p>
-        </div>
-      </div>
       <form id="character-form">
-        <fieldset id="character-choices" class="character-grid">
-          <legend class="sr-only">Character portraits</legend>
-        </fieldset>
+        <div class="character-scroll">
+          <p class="picker-note">Your character marks your next practice stop. Pick a portrait you like. You can change it later.</p>
+          <p id="character-pending-map" class="picker-note" hidden></p>
+          <div id="character-selection-summary" class="character-selection-summary" hidden>
+            <span id="character-selection-portrait" class="character-portrait character-selection-portrait">
+              <img id="character-selection-image" alt="">
+            </span>
+            <div class="character-selection-copy">
+              <strong id="character-selection-tier"></strong>
+              <p id="character-points"></p>
+              <progress id="character-rank-progress" aria-describedby="character-next-rank"></progress>
+              <p id="character-next-rank"></p>
+            </div>
+          </div>
+          <fieldset id="character-choices" class="character-grid">
+            <legend class="sr-only">Character portraits</legend>
+          </fieldset>
+        </div>
         <p id="character-status" class="character-status" role="status"></p>
         <div class="character-actions form-actions">
           <button type="submit" class="button button-main" id="confirm-character" disabled>Confirm character</button>
