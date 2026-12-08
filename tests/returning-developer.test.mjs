@@ -33,7 +33,8 @@ test("stack previews and saved progress animate according to the motion preferen
     window.animatedTargets = new Set();
     new MutationObserver(() => {
       for (const animation of document.getAnimations()) {
-        const id = animation.effect?.target?.id;
+        const target = animation.effect?.target;
+        const id = target?.matches(".node-number") ? target.closest(".quest-node")?.id : target?.id;
         if (id) window.animatedTargets.add(id);
       }
     }).observe(document.body, { subtree: true, childList: true });
