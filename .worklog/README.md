@@ -194,6 +194,6 @@ The [served WebP](../web/images/night-yard.webp) is 960 × 640. The [icon licens
 
 ## D24. Practice the mistaken concept and preview a route edit
 
-- Give each wrong answer a short exercise and success check. Both the model and its offline fallback use the learner’s latest unresolved miss.
+- Give each wrong answer a short exercise and success check. Both the model and its offline fallback use the learner’s latest unresolved miss. The [recording walkthrough](../docs/recording-script.md) uses a fresh synthetic account per take because passing a check retires its coaching prompt.
 - Preview a draft with the same Rust planner and saved completions as a rebuild. Learners can inspect remaining time and change their minds before saving. [Acceptance cases](../docs/spec.md#practice-the-latest-misconception)
 - **Commits** `git log --grep='Decision: D24'`
