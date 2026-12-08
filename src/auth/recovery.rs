@@ -85,7 +85,7 @@ pub(super) async fn reset(State(auth): State<Auth>, body: Body) -> Result<Respon
     let digest = Sha256::digest(token.as_bytes());
     charge(
         &auth.recovery_attempts,
-        &format!("{digest:x}"),
+        &super::hex_string(&digest),
         MAX_ATTEMPTS,
     )?;
     let invalid_link = || field_error("token", INVALID_LINK);
