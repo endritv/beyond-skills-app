@@ -1018,6 +1018,24 @@ body[data-scenery-motion="playing"] :is(.hero-effects span, .pixel-backdrop span
 }
 #account-form { margin-top: .85rem; }
 .account-error { color: #ffd0be; margin-top: .65rem; font-size: .88rem; }
+.account-profile .picker-head { margin-bottom: 1rem; }
+.account-profile-details { display: grid; gap: .7rem; margin: 0 0 1rem; }
+.account-profile-details dt { color: var(--muted); font-size: .82rem; }
+.account-profile-details dd { margin: .12rem 0 0; overflow-wrap: anywhere; font-weight: 700; }
+.account-profile-character {
+  display: grid;
+  grid-template-columns: min(25%, 4.5rem) minmax(0, 1fr);
+  align-items: center;
+  gap: .75rem;
+  padding: .7rem;
+  border: 1px solid var(--line);
+  background: #202523;
+}
+.account-profile-character .character-portrait { inline-size: 100%; }
+.account-profile-character p { color: var(--muted); font-size: .82rem; }
+.account-profile-character progress { inline-size: min(100%, 13rem); accent-color: var(--signal); }
+#account-profile-status:empty, #account-profile-character-status:empty { margin: 0; }
+#account-profile-form .form-actions, #account-profile-summary .form-actions { margin-top: .85rem; }
 .station-evidence { margin-top: 1rem; color: #eadbc7; font-size: .8rem; }
 .station-evidence progress { display: block; height: .46rem; width: 100%; margin-top: .35rem; accent-color: var(--signal); }
 .station-learning { margin-top: .85rem; }

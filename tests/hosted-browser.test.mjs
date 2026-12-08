@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:net";
@@ -16,6 +16,31 @@ const button = (page, name) => page.getByRole("button", { name, exact: true });
 const count = (page) => page.locator('[data-goal="inventory-api"] .map-count');
 const characterPicker = (page) => page.locator("#character-picker");
 const portrait = (page, name) => page.locator("#character-avatar").and(page.getByRole("img", { name, exact: true }));
+
+async function setFixtureCharacterTime(api, origin, timing) {
+  const { user } = await (await api.get(origin + "/api/auth/me")).json();
+  assert.match(user.id, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+  const database = new URL(databaseUrl);
+  const timestamp = { legacy: "NULL", expired: "clock_timestamp() - interval '49 hours'" }[timing];
+  assert.ok(timestamp);
+  const { status, stdout } = spawnSync("psql", [
+    "-XqAt", "-v", "ON_ERROR_STOP=1", "-c",
+    "UPDATE accounts SET character_changed_at = " + timestamp + " WHERE id = '" + user.id + "' RETURNING id",
+  ], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      PGHOST: database.searchParams.get("host") || database.hostname,
+      PGPORT: database.searchParams.get("port") || database.port || "5432",
+      PGUSER: decodeURIComponent(database.username),
+      PGPASSWORD: decodeURIComponent(database.password),
+      PGDATABASE: decodeURIComponent(database.pathname.slice(1)),
+      PGSSLMODE: database.searchParams.get("sslmode") || "prefer",
+    },
+  });
+  assert.equal(status, 0, "psql must be available and able to reach the disposable test database");
+  assert.equal(stdout.trim(), user.id);
+}
 
 async function startHosted(t) {
   if (baseUrl) return baseUrl;
@@ -339,6 +364,7 @@ test("a first choice saved in another tab can finish onboarding without replacin
   const useSaved = button(picker, "Use saved character");
   await useSaved.waitFor();
   assert.ok(await candidate.isChecked());
+  assert.equal(await button(picker, "Confirm character").isDisabled(), true);
   await useSaved.tap();
   await pending.getByRole("heading", { name: "Starting point" }).waitFor();
   assert.equal(await pending.getByLabel("Destination").inputValue(), "inventory-api");
@@ -521,6 +547,122 @@ test("phone visitors explore maps, register, save, and return to their own route
   await other.getByText("Your session expired. Sign in to continue.", { exact: true }).waitFor();
   assert.equal(await other.locator("#quest-detail").textContent(), "");
   assert.deepEqual(errors, []);
+});
+
+test("the phone account editor preserves the current route and requires a password for email changes", {
+  timeout: 45_000,
+  skip: !databaseUrl && !baseUrl,
+}, async (t) => {
+  const origin = await startHosted(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 320, height: 780 }, hasTouch: true });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8_000);
+  const suffix = randomUUID();
+  const headers = { Origin: origin, "X-Switchyard-Request": "1" };
+  const original = { name: "Account learner", email: "before-" + suffix + "@example.test", password: suffix };
+  const renamed = "Updated account learner";
+  const updatedEmail = "after-" + suffix + "@example.test";
+  await page.goto(origin);
+  await startMap(page);
+  await register(page, original);
+  await page.getByLabel("Route name").fill("Independent route name");
+  await button(page, "Build route").tap();
+  await button(page, "Mark API done").tap();
+  await page.locator("#quest-xp").getByText("25 XP", { exact: true }).waitFor();
+  const source = await saveHostedFixture(page.request, origin, {
+    name: "Another account route", goal_id: "inventory-api",
+  });
+  const duplicatePractice = await page.request.put(origin + "/api/profiles/" + source.id + "/progress", {
+    headers, data: { version: source.version, skill_id: 221, done: true },
+  });
+  assert.ok(duplicatePractice.ok());
+  await button(page, "Edit starting point").tap();
+  const experience = page.getByLabel("Years of experience", { exact: true });
+  await experience.fill("7");
+
+  const opener = button(page, "View account");
+  await opener.press("Enter");
+  const dialog = page.locator("#account-profile");
+  await dialog.getByRole("heading", { name: "Your account", exact: true }).waitFor();
+  await dialog.getByText(original.name, { exact: true }).waitFor();
+  await dialog.getByText(original.email, { exact: true }).waitFor();
+  const accountPortrait = dialog.getByRole("img", { name: "Cartographer, Male", exact: true });
+  assert.equal(await accountPortrait.getAttribute("src"), await page.locator("#character-avatar").getAttribute("src"));
+  await dialog.locator("#account-profile-rank").getByText(/Common/).waitFor();
+  await dialog.locator("#account-profile-points").getByText("4 rank points", { exact: true }).waitFor();
+  await dialog.locator("#account-profile-next").getByText(/2 points to Uncommon/).waitFor();
+  await dialog.locator("#account-profile-learning-totals").getByText("2 saved routes · 1 skill practiced", { exact: true }).waitFor();
+  const character = await (await page.request.get(origin + "/api/character")).json();
+  const unlockTime = dialog.locator("#account-profile-cooldown time");
+  await unlockTime.waitFor();
+  assert.equal(await unlockTime.getAttribute("datetime"), character.change_available_at);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  assert.equal(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth), true);
+  await checkAccessibility(page);
+
+  const edit = button(dialog, "Edit account");
+  const form = dialog.locator("#account-profile-form");
+  const name = form.getByLabel("Display name", { exact: true });
+  const email = form.getByLabel("Sign-in email", { exact: true });
+  const password = form.getByLabel("Current password", { exact: true });
+  const save = button(form, "Save account");
+  let accountWrites = 0;
+  page.on("request", request => {
+    if (request.method() === "PATCH" && request.url() === origin + "/api/auth/me") accountWrites++;
+  });
+  const saveAndObserve = async () => (await Promise.all([
+    page.waitForResponse(response => response.url() === origin + "/api/auth/me" &&
+      response.request().method() === "PATCH"),
+    save.press("Enter"),
+  ]))[0];
+
+  await edit.press("Enter");
+  await name.fill(renamed);
+  assert.equal(await password.isVisible(), false);
+  const nameUpdate = await saveAndObserve();
+  assert.equal(nameUpdate.status(), 200);
+  assert.deepEqual(nameUpdate.request().postDataJSON(), { name: renamed, email: original.email });
+  await dialog.getByText(renamed, { exact: true }).waitFor();
+  await page.locator("#active-developer").getByText(renamed, { exact: true }).waitFor();
+
+  await edit.press("Enter");
+  await email.fill(updatedEmail);
+  await password.waitFor();
+  await save.press("Enter");
+  await form.getByText("Enter your current password.", { exact: true }).waitFor();
+  assert.equal(await password.evaluate(element => element === document.activeElement), true);
+  assert.equal(accountWrites, 1);
+  await password.fill("wrong-current-password");
+  const rejected = await saveAndObserve();
+  assert.equal(rejected.status(), 422);
+  assert.ok((await rejected.json()).errors.current_password.length);
+  await password.locator('xpath=self::*[@aria-invalid="true"]').waitFor();
+  assert.equal(await password.evaluate(element => element === document.activeElement), true);
+  assert.equal((await (await page.request.get(origin + "/api/auth/me")).json()).user.email, original.email);
+
+  await password.fill(original.password);
+  const emailUpdate = await saveAndObserve();
+  assert.equal(emailUpdate.status(), 200);
+  assert.deepEqual(emailUpdate.request().postDataJSON(), { name: renamed, email: updatedEmail, current_password: original.password });
+  await dialog.getByText(updatedEmail, { exact: true }).waitFor();
+  assert.equal(await password.inputValue(), "");
+  await button(dialog, "Close").press("Enter");
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(await opener.evaluate(element => element === document.activeElement), true);
+  assert.equal(await experience.inputValue(), "7");
+  assert.equal(await page.getByLabel("Route name").inputValue(), "Independent route name");
+  await page.locator("#quest-xp").getByText("25 XP", { exact: true }).waitFor();
+
+  const other = await browser.newContext();
+  const signIn = (email) => other.request.post(origin + "/api/auth/login", {
+    headers, data: { email, password: original.password },
+  });
+  assert.equal((await signIn(original.email)).status(), 401);
+  const signedIn = await signIn(updatedEmail);
+  assert.equal(signedIn.status(), 200);
+  assert.equal((await signedIn.json()).user.name, renamed);
 });
 
 test("map comparison is opt-in, counts accounts once and refreshes after practice", {
@@ -751,7 +893,10 @@ test("character onboarding keeps a pending map, loads every portrait and follows
   const origin = await startHosted(t);
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const context = await browser.newContext({ viewport: { width: 320, height: 780 }, hasTouch: true, reducedMotion: "reduce" });
+  const context = await browser.newContext({
+    viewport: { width: 320, height: 780 }, hasTouch: true, reducedMotion: "reduce",
+    locale: "en-US", timezoneId: "America/New_York",
+  });
   const page = await context.newPage();
   page.setDefaultTimeout(8_000);
   await page.goto(origin);
@@ -813,6 +958,7 @@ test("character onboarding keeps a pending map, loads every portrait and follows
   const before = await characterState();
   assert.equal(before.selected_id, "cartographer-female");
   assert.equal(before.rank.points, 6);
+  assert.ok(Number.isFinite(Date.parse(before.change_available_at)));
 
   await button(page, "Change character").tap();
   await picker.getByRole("heading", { name: "Change character", exact: true }).waitFor();
@@ -828,10 +974,28 @@ test("character onboarding keeps a pending map, loads every portrait and follows
   await picker.waitFor({ state: "hidden" });
   await portrait(page, "Cartographer, Female").waitFor();
   await button(page, "Change character").tap();
-  await selectCharacter(page, "mechanist-male");
-  await portrait(page, "Mechanist, Male").waitFor();
+  await chooseCharacterRadio(page, "mechanist-male");
+  const localUnlock = await page.evaluate(timestamp => new Intl.DateTimeFormat("en-US", {
+    dateStyle: "medium", timeStyle: "short", timeZone: "America/New_York",
+  }).format(new Date(timestamp)), before.change_available_at);
+  await picker.getByText("You can change your character on " + localUnlock + ".", { exact: true }).waitFor();
+  assert.equal(await button(picker, "Confirm character").isDisabled(), true);
+  const headers = { Origin: origin, "X-Switchyard-Request": "1" };
+  const rejected = await page.request.put(origin + "/api/character", {
+    headers, data: { character_id: "mechanist-male" },
+  });
+  assert.equal(rejected.status(), 409);
+  assert.equal((await rejected.json()).change_available_at, before.change_available_at);
+  const retry = await page.request.put(origin + "/api/character", {
+    headers, data: { character_id: before.selected_id },
+  });
+  assert.equal(retry.status(), 200);
+  assert.equal((await retry.json()).change_available_at, before.change_available_at);
+  await page.keyboard.press("Escape");
+  await picker.waitFor({ state: "hidden" });
   const after = await characterState();
-  assert.equal(after.selected_id, "mechanist-male");
+  assert.equal(after.selected_id, before.selected_id);
+  assert.equal(after.change_available_at, before.change_available_at);
   assert.deepEqual(after.rank, before.rank);
   await page.locator("#quest-xp").getByText("25 XP", { exact: true }).waitFor();
 
@@ -842,9 +1006,14 @@ test("character onboarding keeps a pending map, loads every portrait and follows
   await page.locator("#rank-tier").getByText("Common", { exact: true }).waitFor();
   await accountRank.getByText("Account rank: Uncommon", { exact: true }).waitFor();
   await page.reload();
-  await portrait(page, "Mechanist, Male").waitFor();
+  await portrait(page, "Cartographer, Female").waitFor();
   await accountRank.getByText("Account rank: Uncommon", { exact: true }).waitFor();
   assert.equal(await picker.isVisible(), false);
+  await button(page, "Change character").tap();
+  await chooseCharacterRadio(page, "mechanist-male");
+  await picker.locator("#character-cooldown").getByText(/^You can change your character on /).waitFor();
+  assert.equal(await button(picker, "Confirm character").isDisabled(), true);
+  await page.keyboard.press("Escape");
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
 
   const catalog = await page.request.get(origin + "/api/catalog");
@@ -857,14 +1026,14 @@ test("character onboarding keeps a pending map, loads every portrait and follows
   assert.ok(epic.ok());
   await page.reload();
   await accountRank.getByText("Account rank: Epic", { exact: true }).waitFor();
-  const veteran = portrait(page, "Mechanist, Male");
+  const veteran = portrait(page, "Cartographer, Female");
   await veteran.waitFor();
   const uniform = await veteran.evaluate(async (element) => {
     await element.decode();
     return element.currentSrc;
   });
-  assert.match(uniform, /\/mechanist-male-veteran\.webp$/);
-  assert.equal((await characterState()).selected_id, "mechanist-male");
+  assert.match(uniform, /\/cartographer-female-veteran\.webp$/);
+  assert.equal((await characterState()).selected_id, "cartographer-female");
 });
 
 test("a returning account with a saved route and no prior portrait completes onboarding", {
@@ -1355,7 +1524,7 @@ test("required selection offers sign-out and account switch and ignores a delaye
 
 test("another tab refreshes a saved character without replacing its route or optional draft", {
   timeout: 45_000,
-  skip: !databaseUrl && !baseUrl ? "set TEST_DATABASE_URL or SWITCHYARD_TEST_URL for the account edition" : false,
+  skip: !databaseUrl || Boolean(baseUrl) ? "requires a disposable TEST_DATABASE_URL for the legacy account fixture" : false,
 }, async (t) => {
   const origin = await startHosted(t);
   const browser = await chromium.launch();
@@ -1364,6 +1533,8 @@ test("another tab refreshes a saved character without replacing its route or opt
   const first = await context.newPage();
   first.setDefaultTimeout(8_000);
   await seedCharacterAccount(first.request, origin, "Shared portrait owner", "cartographer-male");
+  await setFixtureCharacterTime(first.request, origin, "legacy");
+  assert.equal((await (await first.request.get(origin + "/api/character")).json()).change_available_at, null);
   assert.ok((await first.request.post(origin + "/api/profiles", {
     headers: { Origin: origin, "X-Switchyard-Request": "1" },
     data: { goal_id: "inventory-api", name: "Shared portrait route", experience_years: 0, skills: [], added: [], excluded: [] },
@@ -1400,6 +1571,7 @@ test("another tab refreshes a saved character without replacing its route or opt
   await portrait(first, "Archivist, Female").waitFor();
   await second.locator('#character-avatar[alt="Archivist, Female"]').waitFor();
   assert.equal(await candidate.isChecked(), true);
+  assert.equal(await button(picker, "Confirm character").isDisabled(), true);
   await preview.waitFor();
   assert.equal(await second.evaluate(() => window.characterTestStillSamePage), true);
 
@@ -1412,6 +1584,18 @@ test("another tab refreshes a saved character without replacing its route or opt
   await button(second, "Change character").tap();
   assert.equal(await picker.locator('input[value="archivist-female"]').isChecked(), true);
   assert.equal(await picker.locator('input[value="signal-keeper-female"]').isChecked(), false);
+
+  const locked = await (await first.request.get(origin + "/api/character")).json();
+  assert.ok(Number.isFinite(Date.parse(locked.change_available_at)));
+  await setFixtureCharacterTime(first.request, origin, "expired");
+  await first.reload();
+  await portrait(first, "Archivist, Female").waitFor();
+  await button(first, "Change character").tap();
+  await chooseCharacterRadio(first, "signal-keeper-female");
+  const confirm = button(characterPicker(first), "Confirm character");
+  assert.equal(await confirm.isEnabled(), true);
+  await confirm.press("Enter");
+  await portrait(first, "Signal Keeper, Female").waitFor();
 });
 
 async function saveHostedFixture(api, origin, profile) {

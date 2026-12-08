@@ -33,6 +33,7 @@
           <button type="button" class="button button-small" id="open-map-directory" data-icon="map" hidden>Browse maps</button>
           <a class="button button-small account-site-link" id="account-site" hidden>Developer accounts</a>
           <button type="button" class="button button-small" id="open-account" data-icon="login" hidden>Sign in</button>
+          <button type="button" class="button button-small" id="view-account" data-icon="user" aria-haspopup="dialog" hidden>View account</button>
           <button type="button" class="button button-small" id="switch-developer-account" aria-haspopup="dialog" hidden>Switch developer</button>
           <button type="button" class="button button-small" id="open-character-picker" aria-haspopup="dialog" hidden>Change character</button>
           <button type="button" class="button button-small" id="sign-out" hidden>Sign out</button>
@@ -252,6 +253,61 @@
         </div>
       </form>
     </dialog>
+    <dialog id="account-profile" class="developer-picker account-profile" aria-labelledby="account-profile-title">
+      <div class="picker-head">
+        <h2 id="account-profile-title" tabindex="-1">Your account</h2>
+        <button type="button" class="button button-small" id="close-account-profile">Close</button>
+      </div>
+      <section id="account-profile-summary" aria-label="Account details">
+        <dl class="account-profile-details">
+          <div><dt>Display name</dt><dd id="account-profile-display-name"></dd></div>
+          <div><dt>Sign-in email</dt><dd id="account-profile-address"></dd></div>
+        </dl>
+        <div id="account-profile-character" class="account-profile-character" hidden>
+          <span id="account-profile-portrait" class="character-portrait">
+            <img id="account-profile-avatar" alt="">
+          </span>
+          <div>
+            <strong id="account-profile-rank"></strong>
+            <p id="account-profile-points"></p>
+            <progress id="account-profile-progress" aria-label="Account rank progress" aria-describedby="account-profile-next"></progress>
+            <p id="account-profile-next"></p>
+          </div>
+        </div>
+        <p id="account-profile-learning-totals" class="picker-note" hidden></p>
+        <p id="account-profile-character-status" class="picker-note" role="status"></p>
+        <button type="button" class="button button-quiet" id="account-profile-retry-character" hidden>Retry character and rank</button>
+        <p id="account-profile-cooldown" class="picker-note" hidden></p>
+        <div class="form-actions">
+          <button type="button" class="button button-main" id="edit-account-profile">Edit account</button>
+          <button type="button" class="button button-quiet" id="account-profile-change-character" aria-haspopup="dialog" hidden>Change character</button>
+        </div>
+      </section>
+      <form id="account-profile-form" novalidate hidden>
+        <div class="field">
+          <label for="account-profile-name">Display name</label>
+          <input id="account-profile-name" name="name" autocomplete="name" aria-describedby="account-profile-name-error" required>
+          <p id="account-profile-name-error" class="auth-field-error" aria-live="polite"></p>
+        </div>
+        <div class="field">
+          <label for="account-profile-email">Sign-in email</label>
+          <input id="account-profile-email" name="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="account-profile-email-error" required>
+          <p id="account-profile-email-error" class="auth-field-error" aria-live="polite"></p>
+        </div>
+        <div class="field" id="account-profile-password-field" hidden>
+          <label for="account-profile-password">Current password</label>
+          <input id="account-profile-password" name="current_password" type="password" autocomplete="current-password" aria-describedby="account-profile-password-hint account-profile-password-error" disabled>
+          <p id="account-profile-password-hint" class="picker-note">Required to change your sign-in email.</p>
+          <p id="account-profile-password-error" class="auth-field-error" aria-live="polite"></p>
+        </div>
+        <p id="account-profile-error" class="account-error" role="alert" hidden></p>
+        <div class="form-actions">
+          <button type="submit" class="button button-main" id="save-account-profile">Save account</button>
+          <button type="button" class="button button-quiet" id="cancel-account-profile">Cancel editing</button>
+        </div>
+      </form>
+      <p id="account-profile-status" class="picker-note" role="status"></p>
+    </dialog>
     <dialog id="character-picker" class="developer-picker character-picker" aria-labelledby="character-title">
       <div class="picker-head">
         <h2 id="character-title">Choose your character</h2>
@@ -277,6 +333,7 @@
           </fieldset>
         </div>
         <p id="character-status" class="character-status" role="status"></p>
+        <p id="character-cooldown" class="muted" hidden></p>
         <div class="character-actions form-actions">
           <button type="submit" class="button button-main" id="confirm-character" disabled>Confirm character</button>
           <button type="button" class="button button-quiet" id="use-saved-character" hidden>Use saved character</button>

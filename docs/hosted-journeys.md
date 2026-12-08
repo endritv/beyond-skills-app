@@ -26,7 +26,11 @@ When building a second map, open **Reuse my starting skills**. Pick a saved rout
 
 The Cartographer, Mechanist, Signal Keeper and Archivist each have a male and a female portrait. All eight workers are adults aged 20–25. Select a portrait to preview it at your current account rank and see the score needed for the next tier. Choose **Confirm character** to save it. If the choices fail to load, choose **Retry characters**. If the save fails, your choice stays selected so you can confirm again.
 
-To try a different portrait later, choose **Change character**. Use **Close** or Escape to leave the saved portrait in place. Confirming updates the portrait in other open tabs of this account. A route edit in another tab stays open with its unsaved changes. During the required first choice, **Switch developer** and **Sign out** are available. If another tab makes the first choice, an untouched picker continues automatically. If you were previewing someone else, **Use saved character** continues to your map with the other tab’s choice. **Confirm character** saves your own choice.
+Open **View account** to see your saved portrait, rank points and the next rank. Edit your display name or sign-in email there. Enter your current password when changing your email. Close the account view to return to the route or draft you were working on.
+
+Choose **Change character** to preview other portraits. After you save a character, you can pick a different one 48 hours later. The picker shows the unlock time in your local time zone. Close or Escape leaves the current choice in place. Saving a new character updates your portrait in other open tabs of this account and keeps route edits open.
+
+During the required first choice, **Switch developer** and **Sign out** are available. If another tab makes the first choice, an untouched picker continues automatically. If you were previewing someone else, choose **Use saved character** to continue with the portrait saved in the other tab.
 
 Use Tab to move between controls and the arrow keys to move among portraits. Each choice has a text label, and the rank appears in text beside its artwork. The picker fits a 320px viewport and keeps the same controls available with touch and reduced motion.
 

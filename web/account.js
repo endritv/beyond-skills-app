@@ -19,7 +19,7 @@ function isAccountEmail(email) {
 
 export function createAccountUI({
   ui, catalog, skillNames, request, saveMap, signedIn, passwordReset, openRoute, openDirectory,
-  renderCredentials, abandonPreviewDraft,
+  renderCredentials, abandonPreviewDraft, currentUser, accountUpdated, currentCharacter, characterStatus, openCharacter, refreshCharacter,
 }) {
   const cards = new Map();
   const groups = [];
@@ -38,6 +38,12 @@ export function createAccountUI({
   let queuedResetToken;
   const picker = ui["map-preview"];
   const account = ui["account-dialog"];
+  const profileDialog = ui["account-profile"];
+  const profileForm = ui["account-profile-form"];
+  const profileFields = ["name", "email", "password"];
+  const profileField = (field) => ui["account-profile-" + field];
+  const profileTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+  let profileSave = null;
   const authForm = ui["account-form"];
   const authFields = ["name", "email", "password", "confirm-password"];
   const forms = {
@@ -405,6 +411,173 @@ export function createAccountUI({
         : "";
   }
 
+  function renderAccountProfile() {
+    const user = currentUser();
+    if (!profileDialog.open || !user) return;
+    profileField("display-name").textContent = user.name;
+    profileField("address").textContent = user.email;
+    const character = currentCharacter();
+    profileField("character").hidden = !character;
+    profileField("change-character").hidden = !character;
+    const totals = profileField("learning-totals");
+    totals.hidden = !character;
+    const status = characterStatus();
+    profileField("character-status").textContent = character ? "" : status === "error"
+      ? "Could not load your portrait and rank."
+      : status === "loading" ? "Loading your portrait and rank…" : "";
+    profileField("retry-character").hidden = Boolean(character) || status !== "error";
+    const cooldown = profileField("cooldown");
+    cooldown.hidden = true;
+    cooldown.replaceChildren();
+    if (!character) return;
+    const { savedRoutes, practicedSkills } = character;
+    totals.textContent = savedRoutes + (savedRoutes === 1 ? " saved route · " : " saved routes · ") +
+      practicedSkills + (practicedSkills === 1 ? " skill practiced" : " skills practiced");
+    profileField("avatar").src = character.src;
+    profileField("avatar").alt = character.name;
+    if (character.tier) profileField("portrait").dataset.tier = character.tier.toLowerCase();
+    profileField("rank").textContent = "Account rank: " + character.tier;
+    profileField("points").textContent = character.points + (character.points === 1 ? " rank point" : " rank points");
+    const progress = profileField("progress");
+    progress.hidden = character.nextAt == null;
+    if (progress.hidden) {
+      profileField("next").textContent = "Highest rank";
+    } else {
+      const missing = character.nextAt - character.points;
+      progress.max = character.nextAt;
+      progress.value = character.points;
+      profileField("next").textContent = missing + (missing === 1 ? " point to " : " points to ") + character.nextTier;
+    }
+    const unlock = new Date(character.changeAvailableAt);
+    if (unlock > Date.now()) {
+      const time = el("time", profileTime.format(unlock));
+      time.dateTime = character.changeAvailableAt;
+      cooldown.append("Character changes reopen ", time, ".");
+      cooldown.hidden = false;
+    }
+  }
+
+  function profileIssue(field, message = "") {
+    profileField(field + "-error").textContent = message;
+    if (message) profileField(field).setAttribute("aria-invalid", "true");
+    else profileField(field).removeAttribute("aria-invalid");
+  }
+
+  function profileError(message = "") {
+    profileField("error").textContent = message;
+    profileField("error").hidden = !message;
+  }
+
+  function setProfileEditing(editing) {
+    const user = currentUser();
+    profileForm.reset();
+    profileFields.forEach((field) => profileIssue(field));
+    profileError();
+    profileField("status").textContent = "";
+    profileField("summary").hidden = editing;
+    profileForm.hidden = !editing;
+    profileField("password-field").hidden = true;
+    profileField("password").disabled = true;
+    if (editing && user) {
+      profileField("name").value = user.name;
+      profileField("email").value = user.email;
+      profileField("name").focus();
+    }
+  }
+
+  function syncProfilePassword() {
+    const email = trimAccountText(profileField("email").value);
+    const changingEmail = email.toLowerCase() !== currentUser()?.email.toLowerCase();
+    profileField("password-field").hidden = !changingEmail;
+    profileField("password").disabled = !changingEmail;
+    if (!changingEmail) {
+      profileField("password").value = "";
+      profileIssue("password");
+    }
+    return changingEmail;
+  }
+
+  function resetAccountProfile() {
+    profileSave = null;
+    setProfileSaving(false);
+    profileDialog.close();
+    setProfileEditing(false);
+    profileField("display-name").textContent = "";
+    profileField("address").textContent = "";
+    profileField("avatar").removeAttribute("src");
+    profileField("avatar").alt = "";
+    profileField("character").hidden = true;
+    profileField("change-character").hidden = true;
+    for (const field of ["rank", "points", "next", "cooldown", "learning-totals", "character-status"]) profileField(field).replaceChildren();
+    profileField("cooldown").hidden = true;
+    profileField("learning-totals").hidden = true;
+    profileField("retry-character").hidden = true;
+    profileField("progress").removeAttribute("value");
+    profileField("progress").removeAttribute("max");
+    delete profileField("portrait").dataset.tier;
+  }
+
+  function setProfileSaving(saving) {
+    const save = ui["save-account-profile"];
+    save.disabled = saving;
+    save.textContent = saving ? "Saving…" : "Save account";
+    ui["cancel-account-profile"].disabled = saving;
+    ui["close-account-profile"].disabled = saving;
+    profileFields.forEach((field) => { profileField(field).readOnly = saving; });
+  }
+
+  async function saveAccountProfile(event) {
+    event.preventDefault();
+    const user = currentUser();
+    if (profileSave || !user) return;
+    profileError();
+    const name = trimAccountText(profileField("name").value);
+    const email = trimAccountText(profileField("email").value);
+    const changingEmail = syncProfilePassword();
+    const password = profileField("password").value;
+    const errors = {
+      name: !name ? "Enter your display name." :
+        Array.from(name).length > 60 || /\p{Cc}/u.test(name) ? "Use up to 60 characters without control characters." : "",
+      email: !email ? "Enter your sign-in email." : !isAccountEmail(email) ? "Enter a valid email address." : "",
+      password: changingEmail && !password ? "Enter your current password." : "",
+    };
+    profileFields.forEach((field) => profileIssue(field, errors[field]));
+    const firstInvalid = profileFields.find((field) => errors[field]);
+    if (firstInvalid) return profileField(firstInvalid).focus();
+    const payload = { name, email };
+    if (changingEmail) payload.current_password = password;
+    const operation = {};
+    profileSave = operation;
+    setProfileSaving(true);
+    try {
+      const result = await request("/auth/me", "PATCH", payload);
+      if (profileSave !== operation || currentUser()?.id !== user.id) return;
+      accountUpdated(result.user);
+      setProfileEditing(false);
+      renderAccountProfile();
+      profileField("status").textContent = "Account updated.";
+      profileField("title").focus();
+    } catch (error) {
+      if (profileSave !== operation || error.sessionExpired) return;
+      let first;
+      for (const field of profileFields) {
+        const message = error.fields?.[field === "password" ? "current_password" : field]?.join(" ");
+        if (message) {
+          profileIssue(field, message);
+          first ??= profileField(field);
+        }
+      }
+      if (first) first.focus();
+      else profileError(error.message);
+    } finally {
+      if (profileSave === operation) {
+        profileSave = null;
+        setProfileSaving(false);
+        if (!profileForm.hidden && document.activeElement === document.body) ui["save-account-profile"].focus();
+      }
+    }
+  }
+
   function updateMode(next, keepEmail = false) {
     const email = keepEmail ? ui["account-email"].value : "";
     mode = next;
@@ -475,6 +648,7 @@ export function createAccountUI({
   }
 
   function resetSession() {
+    resetAccountProfile();
     selectedGoal = undefined;
     resetToken = "";
     closePreview(false);
@@ -570,6 +744,37 @@ export function createAccountUI({
   }
 
   ui["close-map-preview"].addEventListener("click", dismissPreview);
+  ui["view-account"].addEventListener("click", () => {
+    if (!currentUser() || profileDialog.open) return;
+    setProfileEditing(false);
+    profileDialog.showModal();
+    renderAccountProfile();
+    profileField("title").focus();
+    refreshCharacter();
+  });
+  ui["close-account-profile"].addEventListener("click", () => profileDialog.close());
+  profileDialog.addEventListener("cancel", (event) => { if (profileSave) event.preventDefault(); });
+  profileDialog.addEventListener("close", () => {
+    if (!profileDialog.open) setProfileEditing(false);
+  });
+  ui["edit-account-profile"].addEventListener("click", () => setProfileEditing(true));
+  ui["cancel-account-profile"].addEventListener("click", () => {
+    setProfileEditing(false);
+    ui["edit-account-profile"].focus();
+  });
+  ui["account-profile-change-character"].addEventListener("click", openCharacter);
+  profileField("retry-character").addEventListener("click", () => {
+    profileField("title").focus();
+    refreshCharacter();
+  });
+  profileForm.addEventListener("submit", saveAccountProfile);
+  for (const field of profileFields) {
+    profileField(field).addEventListener("input", () => {
+      profileIssue(field);
+      profileError();
+      if (field === "email") syncProfilePassword();
+    });
+  }
   picker.addEventListener("cancel", (event) => {
     event.preventDefault();
     dismissPreview();
@@ -638,5 +843,5 @@ export function createAccountUI({
   ui["retry-map-counts"].addEventListener("click", refreshCounts);
   renderDirectory();
   filterDirectory();
-  return { refreshCounts, renderOwned, showAccount, showReset, resetSession, restoreDirectory, leaveDirectory, goal: (id) => goals.get(id) };
+  return { refreshCounts, renderOwned, renderAccountProfile, showAccount, showReset, resetSession, restoreDirectory, leaveDirectory, goal: (id) => goals.get(id) };
 }

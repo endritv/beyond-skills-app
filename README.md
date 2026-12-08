@@ -20,7 +20,9 @@ Open [Switchyard’s map directory](http://127.0.0.1:3108) and try **Inventory A
 
 Choose **Use this map** to bring your starting skills through signup. Pick a character, review your ratings, then choose **Build route** to save. You can also start with no rated skills. On your next visit, sign in and open the route from **Your saved maps**. The Compose address works on the host computer. To use a separate phone, open an installation served over HTTPS.
 
-Your character marks the next unfinished station. Completing practice moves them along the track. The eight portraits depict railway workers aged 20–25. At Epic, your character earns a new uniform. Each rank changes the setting and frame, and your character keeps the same face and hair. You can pick a different portrait under **Change character**. [See the crew](docs/characters.webp) · [See all six ranks](docs/character-ranks.webp)
+Your character marks the next unfinished station. Completing practice moves them along the track. The eight portraits depict railway workers aged 20–25. At Epic, your character earns a new uniform. Each rank changes the setting and frame, and your character keeps the same face and hair. [See the crew](docs/characters.webp) · [See all six ranks](docs/character-ranks.webp)
+
+Open **View account** to see your portrait, rank points and progress toward your next rank. You can edit your display name and sign-in email there. Changing your email requires your current password. Once you choose a character, you can choose another after 48 hours. Your account shows when the next change is available.
 
 Lost access? Select **Forgot password** on the sign-in form. In local Compose the message arrives in [the development inbox](http://127.0.0.1:8125). [Configure reset email for a deployment](docs/deployment.md#password-reset-email).
 

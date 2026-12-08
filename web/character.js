@@ -14,6 +14,22 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
   let saving = false;
   let accountBusy = false;
   let refreshAfterSave = false;
+  let unlockTimer;
+  let opener;
+
+  function waitingForUnlock() {
+    return Date.parse(data?.change_available_at) > Date.now();
+  }
+
+  function scheduleUnlock() {
+    clearTimeout(unlockTimer);
+    if (!waitingForUnlock()) return;
+    unlockTimer = setTimeout(() => {
+      renderControls();
+      onIdentity?.();
+      scheduleUnlock();
+    }, Math.max(1, Date.parse(data.change_available_at) - Date.now()));
+  }
 
   function portraitPath(choice) {
     const path = data.rank.veteran_uniform ? choice.veteran_portrait : choice.portrait;
@@ -23,7 +39,17 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
 
   function identity() {
     const choice = data?.choices.find(({ id }) => id === data.selected_id);
-    if (choice) return { src: portraitPath(choice), name: choice.archetype + ", " + choice.variant };
+    if (choice) return {
+      src: portraitPath(choice),
+      name: choice.archetype + ", " + choice.variant,
+      tier: data.rank.tier,
+      points: data.rank.points,
+      nextTier: data.rank.next_tier,
+      nextAt: data.rank.next_at,
+      savedRoutes: data.progress?.saved_routes,
+      practicedSkills: data.progress?.practiced_skills,
+      changeAvailableAt: data.change_available_at,
+    };
   }
 
   function renderIdentity() {
@@ -91,9 +117,21 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
     return Boolean(data?.selected_id);
   }
 
+  function loadStatus() {
+    if (loading) return "loading";
+    if (loadError) return "error";
+    return data ? "ready" : "idle";
+  }
+
   function renderControls() {
     const waitingForChoices = loading && !data;
-    confirm.disabled = !selected || saving || waitingForChoices || accountBusy;
+    const locked = waitingForUnlock();
+    confirm.disabled = !selected || saving || waitingForChoices || accountBusy || (locked && selected !== data.selected_id);
+    const hintTime = dialog.querySelector("#character-cooldown");
+    hintTime.hidden = !data;
+    hintTime.textContent = locked
+      ? "You can change your character on " + new Date(data.change_available_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) + "."
+      : "Choosing a new character starts a 48-hour wait before your next change.";
     choices.disabled = saving || waitingForChoices || accountBusy;
     ui["close-character"].hidden = Boolean(continuation);
     ui["close-character"].disabled = saving;
@@ -147,6 +185,7 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
 
   function open() {
     if (dialog.open) return;
+    opener = document.activeElement;
     selected = data?.selected_id || null;
     saveError = undefined;
     ui["character-title"].textContent = continuation ? "Choose your character" : "Change character";
@@ -178,6 +217,7 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
     let preserveDraft = false;
     loading = true;
     loadError = undefined;
+    onIdentity?.();
     if (dialog.open) {
       status.textContent = data ? "Refreshing account rank…" : "Loading characters…";
       renderControls();
@@ -187,14 +227,15 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
       if (id !== requestId) return;
       preserveDraft = dialog.open && selected !== (data?.selected_id || null);
       data = result;
+      scheduleUnlock();
       if (dialog.open && !preserveDraft) selected = result.selected_id;
-      renderIdentity();
     } catch (error) {
       if (id !== requestId || error.sessionExpired) return;
       loadError = "Could not load your character. Try again.";
     } finally {
       if (id === requestId) {
         loading = false;
+        renderIdentity();
         if (continuation && available() && !preserveDraft && !loadError) {
           resume();
         } else if (continuation || dialog.open) {
@@ -230,6 +271,7 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
 
   function reset() {
     requestId++;
+    clearTimeout(unlockTimer);
     data = undefined;
     selected = undefined;
     continuation = undefined;
@@ -255,7 +297,7 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
   });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (!selected || saving || loading && !data || accountBusy) return;
+    if (confirm.disabled) return;
     const id = ++requestId;
     loading = false;
     saving = true;
@@ -266,13 +308,14 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
       const result = await request("/character", "PUT", { character_id: selected });
       if (id !== requestId) return;
       data = result;
+      scheduleUnlock();
       renderIdentity();
       onSaved();
       announce("Character saved.");
       if (continuation) resume();
       else {
         dialog.close();
-        ui["open-character-picker"].focus();
+        if (opener?.isConnected) opener.focus();
       }
     } catch (error) {
       if (id === requestId && !error.sessionExpired) {
@@ -280,6 +323,7 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
           ? "Could not confirm your character was saved. Try again."
           : error.message;
         status.textContent = saveError;
+        if (error.status === 409) refreshAfterSave = true;
       }
     } finally {
       if (id === requestId) {
@@ -311,5 +355,5 @@ export function createCharacterUI({ ui, request, switchDeveloper, signOut, annou
   ui["switch-character-account"].addEventListener("click", switchDeveloper);
   ui["character-sign-out"].addEventListener("click", signOut);
 
-  return { available, identity, requireCharacter, refresh, reset, setAccountBusy };
+  return { available, identity, loadStatus, requireCharacter, refresh, reset, setAccountBusy, openPicker: open };
 }

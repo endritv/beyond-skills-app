@@ -133,6 +133,7 @@ function setBusy(value) {
   ui["open-map-directory"].disabled = value;
   ui["switch-developer-account"].disabled = value;
   ui["open-character-picker"].disabled = value;
+  ui["view-account"].disabled = value;
   ui["sign-out"].disabled = value;
   characterUI?.setAccountBusy(value);
   renderRoster();
@@ -144,10 +145,11 @@ function setBusy(value) {
 async function request(path, method = "GET", payload) {
   const options = { method, cache: "no-store", headers: { Accept: "application/json" } };
   const generation = accountGeneration;
+  const accountEdit = path === "/auth/me" && method === "PATCH";
   if (method !== "GET") {
     options.headers["X-Switchyard-Request"] = "1";
   }
-  if (hosted && user && (path === "/auth/logout" || path.startsWith("/profiles") ||
+  if (hosted && user && (accountEdit || path === "/auth/logout" || path.startsWith("/profiles") ||
       path.startsWith("/learning/") || path.startsWith("/maps/") || path === "/character")) {
     options.headers["X-Switchyard-Account"] = user.id;
   }
@@ -157,7 +159,7 @@ async function request(path, method = "GET", payload) {
   }
   const response = await fetch("/api" + path, options);
   const data = await response.json().catch(() => null);
-  if (hosted && generation !== accountGeneration && !path.startsWith("/auth/") && path !== "/maps") {
+  if (hosted && generation !== accountGeneration && (accountEdit || !path.startsWith("/auth/")) && path !== "/maps") {
     const error = new Error("The active account changed.");
     error.sessionExpired = true;
     throw error;
@@ -171,8 +173,8 @@ async function request(path, method = "GET", payload) {
         Array.isArray(messages) && messages.every(message => typeof message === "string")));
     }
     if (hosted && generation === accountGeneration &&
-        (data?.code === "account_changed" && (!authRoute || path === "/auth/logout") ||
-          response.status === 401 && user && !authRoute)) {
+        (data?.code === "account_changed" && (!authRoute || accountEdit || path === "/auth/logout") ||
+          response.status === 401 && user && (!authRoute || accountEdit))) {
       await recoverAccountSession();
       error.sessionExpired = true;
     }
@@ -291,11 +293,24 @@ async function setupHosted(currentUser) {
       showDirectory(false);
     }, renderCredentials: paintCredentials,
     abandonPreviewDraft: () => savePendingOnboardingGoal(null),
+    currentUser: () => user,
+    currentCharacter: () => characterUI?.identity(),
+    characterStatus: () => characterUI?.loadStatus(),
+    openCharacter: () => characterUI?.openPicker(),
+    refreshCharacter: () => characterUI?.refresh(),
+    accountUpdated: (updated) => {
+      user = updated;
+      renderDeveloperState();
+      refreshRoster();
+    },
   });
   characterUI = createCharacterUI({
     ui, request, signOut, announce,
     onSaved: () => notifyBrowserChange(characterChangeKey),
-    onIdentity: renderRouteCharacter,
+    onIdentity: () => {
+      renderRouteCharacter();
+      accountUI.renderAccountProfile();
+    },
     switchDeveloper: () => accountUI.showAccount(undefined, false, true),
   });
   characterUI.setAccountBusy(busy);
@@ -615,6 +630,7 @@ function renderDeveloperState() {
     ui["open-developer-picker"].hidden = !user;
     ui["open-account"].hidden = Boolean(user);
     ui["switch-developer-account"].hidden = !user;
+    ui["view-account"].hidden = !user;
     ui["sign-out"].hidden = !user;
   }
 }
