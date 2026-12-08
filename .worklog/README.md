@@ -174,3 +174,9 @@ The [served WebP](../web/images/night-yard.webp) is 960 × 640. The [icon licens
 - **Choice** Give the drifting pixels and engine cinders a longer path and stagger their starting positions. Keep the existing pause switch and reduced-motion setting.
 - **Why** The landing page looked still even when the switch said “Pause scenery.” The browser test now compares two rendered frames in the black gutter and checks that a paused frame stays still.
 - **Commits** `git log --grep='Decision: D18'`
+
+## D19. Help a learner find a map, understand a miss and finish practice
+
+- **Choice** Store explanations alongside quiz content. Show the existing practice action at the point of success and keep account-wide passed checks in the journal. Give map previews public URLs and preserve the directory search.
+- **Why** The walkthrough exposed three obstacles in a single visit. A common search missed a relevant map, two wrong answers got the same hint and passing a quiz left the next action unclear. [Acceptance cases](../docs/spec.md#from-the-first-search-to-a-completed-exercise)
+- **Commits** `git log --grep='Decision: D19'`
