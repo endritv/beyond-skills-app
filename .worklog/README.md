@@ -180,3 +180,9 @@ The [served WebP](../web/images/night-yard.webp) is 960 × 640. The [icon licens
 - **Choice** Store explanations alongside quiz content. Show the existing practice action at the point of success and keep account-wide passed checks in the journal. Give map previews public URLs and preserve the directory search.
 - **Why** The walkthrough exposed three obstacles in a single visit. A common search missed a relevant map, two wrong answers got the same hint and passing a quiz left the next action unclear. [Acceptance cases](../docs/spec.md#from-the-first-search-to-a-completed-exercise)
 - **Commits** `git log --grep='Decision: D19'`
+
+## D20. Let learners try the railway and recover their account
+
+- **Choice** Use the Rust planner for the public preview, mark targets and prerequisites on the track, and move the character when saved practice changes. Validate account fields on submission and send expiring reset links by email.
+- **Why** A visitor can see how one known skill changes the route before signing up. A returning learner can recover access to that same progress. [Acceptance cases](../docs/spec.md#try-a-route-take-your-place-and-recover-an-account)
+- **Commits** `git log --grep='Decision: D20'`
