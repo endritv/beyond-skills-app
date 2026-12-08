@@ -56,7 +56,7 @@
       <section class="hero" aria-labelledby="page-title">
         <div class="hero-text">
           <h1 id="page-title"><span>Map your</span> <span>next skill.</span></h1>
-          <p>Choose a role, project, or stack. Build a practice route around the skills you already have.</p>
+          <p>Preview the practice steps for a role, project, or stack, then build a route around what you already know.</p>
           <a href="#main" class="button button-main hero-browse" id="browse-learning-maps" data-browse-maps data-offline-label="Go to starting point" data-icon="map">Browse learning maps</a>
         </div>
         <div class="hero-visual">
@@ -77,7 +77,7 @@
         <div class="directory-top">
         <header class="directory-head">
           <h2 id="map-directory-title" tabindex="-1">Learning maps</h2>
-          <p>Find a destination to see the skills you’ll work toward.</p>
+          <p>Search by role, project, stack or skill. Open a map to see the work involved.</p>
         </header>
         <div class="map-filters">
           <div class="field">
@@ -101,6 +101,7 @@
         </div>
         <section id="owned-maps" class="owned-maps" aria-labelledby="owned-maps-title" hidden>
           <h3 id="owned-maps-title">Your saved maps</h3>
+          <p class="saved-map-hint" hidden>Open a route to find your next exercise.</p>
           <div id="owned-maps-content"></div>
         </section>
         <p id="map-results-status" class="map-results-status" role="status"></p>
@@ -138,6 +139,7 @@
             </header>
             <div id="profile-summary" hidden></div>
             <form id="profile-form">
+              <p class="field-hint" id="starting-point-guide">Build route saves your starting point. You can begin with no rated skills.</p>
               <fieldset id="profile-fields">
                 <div class="field">
                   <label for="developer-name" id="developer-name-label">Developer name</label>
@@ -206,7 +208,10 @@
         <button type="button" class="button button-small" id="close-map-preview">Close</button>
       </div>
       <div id="map-preview-content"></div>
-      <button type="button" class="button button-main" id="save-map-choice">Save this map</button>
+      <div class="preview-footer">
+        <p id="preview-save-note"></p>
+        <button type="button" class="button button-main" id="save-map-choice" aria-describedby="preview-save-note">Use this map</button>
+      </div>
     </dialog>
     <dialog id="account-dialog" class="developer-picker auth-dialog" aria-labelledby="account-title" aria-describedby="account-goal-note">
       <div class="picker-head">
@@ -252,7 +257,7 @@
         <h2 id="character-title">Choose your character</h2>
         <button type="button" class="button button-small" id="close-character">Close</button>
       </div>
-      <p class="picker-note">Pick a character. Your highest route rank sets the backdrop and frame. Reach Epic to earn a veteran uniform.</p>
+      <p class="picker-note">Your character marks your next practice stop. Pick a portrait you like. You can change it later.</p>
       <p id="character-pending-map" class="picker-note" hidden></p>
       <div id="character-selection-summary" class="character-selection-summary" hidden>
         <span id="character-selection-portrait" class="character-portrait character-selection-portrait">

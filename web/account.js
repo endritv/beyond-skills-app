@@ -92,22 +92,32 @@ export function createAccountUI({
     previewGoal = goal;
     previewSkills = new Map();
     ui["map-preview-title"].textContent = goal.name;
-    const credentials = el("div");
+    picker.querySelector("#preview-save-note").textContent = document.body.classList.contains("signed-in")
+      ? "Choose a character if needed, then review your starting skills."
+      : "Sign in or create an account to set up your route.";
     const route = playablePreview(goal);
+    const credentials = el("details", "", "preview-credentials");
+    credentials.id = "preview-credentials";
+    const credentialContent = el("div");
+    credentials.append(el("summary", "External credentials"), credentialContent);
+    credentials.addEventListener("toggle", function loadCredentials() {
+      if (!credentials.open) return;
+      credentials.removeEventListener("toggle", loadCredentials);
+      renderCredentials(credentialContent, goal.id, false);
+    });
     const share = el("a", "Map preview link", "button button-quiet");
     share.href = directoryUrl(goal.id, new URL(location.pathname, location.origin));
     share.target = "_blank";
     share.rel = "noopener";
     ui["map-preview-content"].replaceChildren(
-      el("p", labelCount(goal.id), "map-preview-count"),
       el("p", goal.description, "map-preview-description"),
-      el("h3", "Target skills"),
-      targetList(goal),
-      share,
       route,
+      el("h3", "Target skills", "preview-targets-title"),
+      targetList(goal),
       credentials,
+      el("p", labelCount(goal.id), "map-preview-count"),
+      share,
     );
-    renderCredentials(credentials, goal.id, false);
     if (!picker.open) picker.showModal();
     const title = ui["map-preview-title"];
     title.tabIndex = -1;
@@ -115,16 +125,17 @@ export function createAccountUI({
   }
 
   function playablePreview(goal) {
-    const panel = el("section");
+    const panel = el("section", "", "preview-practice");
     const choices = el("details", "", "preview-starting");
     choices.hidden = true;
-    choices.append(el("summary", "Try starting skills"));
-    const message = el("p");
+    choices.append(el("summary", "Try starting skills"),
+      el("p", "Check the skills you already know to see how they change this route.", "preview-note"));
+    const message = el("p", "", "preview-route-summary");
     message.setAttribute("role", "status");
     const list = el("ol", "", "preview-route");
     const retry = button("Retry route preview", () => load());
     retry.hidden = true;
-    panel.append(el("h3", "Practice route"), choices, message, list, retry);
+    panel.append(el("h3", "Practice route"), message, choices, list, retry);
 
     function renderChoices(steps) {
       for (const { id, name } of steps) {
@@ -164,14 +175,14 @@ export function createAccountUI({
           skills: Array.from(previewSkills, ([id, level]) => ({ id, level })),
         });
         if (revision !== previewRevision || previewGoal !== goal) return;
-        if (choices.childElementCount === 1) renderChoices(result.steps);
+        if (choices.childElementCount === 2) renderChoices(result.steps);
         message.textContent = result.steps.length
           ? result.steps.length + (result.steps.length === 1 ? " stop" : " stops") + " · " + result.total_minutes + " min total"
           : "Your starting skills meet this map’s requirements.";
         list.replaceChildren(...result.steps.map(({ id, name, minutes }) => {
           const target = goal.targets.includes(id);
           const stop = el("li", "", target ? "is-target" : undefined);
-          stop.append(el("span", name), el("span", target ? "Target" : "Prerequisite", "preview-stop-role"), el("span", minutes + " min"));
+          stop.append(el("strong", name), el("span", target ? "Target" : "Prerequisite", "preview-stop-role"), el("span", minutes + " min"));
           return stop;
         }));
       } catch (error) {
@@ -302,21 +313,23 @@ export function createAccountUI({
     const section = ui["owned-maps"];
     const content = ui["owned-maps-content"];
     section.hidden = !user;
+    section.querySelector(".saved-map-hint").hidden = !user || state !== "ready" || !roster.length;
     content.replaceChildren();
     if (!user) return;
     if (state === "loading") content.append(el("p", "Loading saved maps…"));
     else if (state === "error") content.append(el("p", "Could not load saved maps. Use Saved routes to try again."));
-    else if (!roster.length) content.append(el("p", "Explore a map and save it here."));
+    else if (!roster.length) content.append(el("p", "Build a practice route from a map to see it here."));
     else {
       const list = el("ul", "", "saved-map-list");
       for (const [index, profile] of roster.entries()) {
         const goalName = goals.get(profile.goal_id)?.name || profile.goal_id;
         const route = el("li");
         const open = button("Open " + goalName, () => openRoute(profile.id));
-        const description = el("span", profile.label, "saved-route-name");
+        open.dataset.icon = "arrow-right";
+        const description = el("strong", profile.label, "saved-route-name");
         description.id = "saved-route-name-" + index;
         open.setAttribute("aria-describedby", description.id);
-        route.append(open, description);
+        route.append(description, open);
         list.append(route);
       }
       content.append(list);
@@ -385,7 +398,11 @@ export function createAccountUI({
     note.hidden = !selectedGoal && !switching;
     note.textContent = switching
       ? "Sign in with the other developer’s email and password."
-      : selectedGoal ? "Continue to " + selectedGoal.name + (mode === "register" ? " after creating your account." : " after signing in.") : "";
+      : selectedGoal
+        ? mode === "forgot"
+          ? "You can finish setting up " + selectedGoal.name + " after signing in."
+          : selectedGoal.name + " stays selected. You’ll review your starting skills before building and saving your route."
+        : "";
   }
 
   function updateMode(next, keepEmail = false) {

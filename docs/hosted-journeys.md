@@ -4,9 +4,9 @@
 
 From the landing page, go straight to the map directory and explore a destination before creating an account. The header gives returning learners a direct sign-in. The footer links to the project and the top of the page. Keyboard navigation and reduced-motion preferences apply throughout.
 
-1. Explore a map in the public directory. The preview shows who has saved it, the target skills and estimated practice time. Open **Try starting skills** and rate a skill to see how the stops and minutes change. Choose **Save this map** to keep those ratings.
+1. Explore a map in the public directory. The preview shows the practice stops and estimated time. Below the route you can open **External credentials** or see how many developers have saved the map. Open **Try starting skills** and rate a skill to see how the stops and minutes change. Choose **Use this map** to take those ratings into setup.
 2. Sign in or create an account with a display name and email. Enter your password twice. If you submit an incomplete form, the first field needing attention gets focus and each error appears beside its field. Switchyard keeps the map you chose while you sign in.
-3. If your account has no character, the picker names the map you are saving. Preview a character and confirm it. The starting-point editor then opens on the map you picked. Record your experience and known skills, then choose **Build route**.
+3. If your account has no character, the picker names the map you are saving. Preview a character and confirm it. The starting-point editor then opens on the map you picked. Review your experience and ratings, or choose **Start with no rated skills** to clear them. **Build route** saves the route to your account.
 
 Try searching for **React developer** under Roles. Frontend Developer matches because its title includes “developer” and one of its target skills is React. Open the preview and use **Map preview link** to share the public destination. Back takes you to the same filters and returns keyboard focus to the map you opened.
 
@@ -24,7 +24,7 @@ When building a second map, open **Reuse my starting skills**. Pick a saved rout
 
 ## Choose or change your character
 
-The Cartographer, Mechanist, Signal Keeper and Archivist each have a male and a female portrait. Select a portrait to preview it at your current account rank and see the score needed for the next tier. Choose **Confirm character** to save it. If the choices fail to load, choose **Retry characters**. If the save fails, your choice stays selected so you can confirm again.
+The Cartographer, Mechanist, Signal Keeper and Archivist each have a male and a female portrait. All eight workers are adults aged 20–25. Select a portrait to preview it at your current account rank and see the score needed for the next tier. Choose **Confirm character** to save it. If the choices fail to load, choose **Retry characters**. If the save fails, your choice stays selected so you can confirm again.
 
 To try a different portrait later, choose **Change character**. Use **Close** or Escape to leave the saved portrait in place. Confirming updates the portrait in other open tabs of this account. A route edit in another tab stays open with its unsaved changes. During the required first choice, **Switch developer** and **Sign out** are available. If another tab makes the first choice, an untouched picker continues automatically. If you were previewing someone else, **Use saved character** continues to your map with the other tab’s choice. **Confirm character** saves your own choice.
 

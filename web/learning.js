@@ -166,7 +166,7 @@ export async function renderSkillLearning(
   } = {},
 ) {
   container.classList.add("learning-panel");
-  const heading = element("h3", "Practice and knowledge");
+  const heading = element("h3", "Learning resources");
   const content = status("Loading learning material…");
   container.replaceChildren(heading, content);
   if (skillId === null || skillId === undefined) {
@@ -174,10 +174,7 @@ export async function renderSkillLearning(
     return;
   }
   const summary = element("ul");
-  summary.append(
-    proficiencyMeter(selfRatedLevel),
-    element("li", "Route practice: " + (practiceDone ? "Completed" : "Not completed")),
-  );
+  summary.append(proficiencyMeter(selfRatedLevel));
   content.before(summary);
   const endpoint = "/api/learning/skills/" + encodeURIComponent(skillId);
   try {
@@ -196,12 +193,14 @@ export async function renderSkillLearning(
       const evidence = element("li", evidenceText(authenticated ? result.evidence : null));
       summary.append(evidence);
       if (authenticated) {
+        const guide = element("p", "Pass the check to record it in your skill journal.");
+        section.append(guide);
         const practice = requestPractice ? missedCheckPractice(resource, requestPractice, isCurrent) : null;
         const handoff = element("div");
         handoff.className = "practice-handoff";
         const message = element("p", practiceDone
           ? "Your practice is already recorded for this station."
-          : "Check passed. Finish the practice above, then record completion to earn route XP.");
+          : "Check passed and recorded in your skill journal. Mark practice done when you finish the exercise.");
         handoff.append(message);
         const complete = completePractice?.();
         if (complete) handoff.append(complete);
@@ -212,6 +211,7 @@ export async function renderSkillLearning(
           practice?.syncEvidence(saved);
           const justPassed = !passed && Boolean(saved?.passed);
           passed = Boolean(saved?.passed);
+          guide.hidden = passed;
           evidence.classList.toggle("knowledge-stamp", passed);
           handoff.hidden = !passed;
           if (submit && justPassed && document.activeElement === document.body) {

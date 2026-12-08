@@ -825,6 +825,9 @@ function renderEditorState() {
   ui["toggle-editor"].hidden = !snapshot;
   ui["toggle-editor"].textContent = editing ? "Cancel edits" : "Edit starting point";
   ui["toggle-editor"].setAttribute("aria-expanded", String(editing));
+  document.getElementById("starting-point-guide").textContent = snapshot
+    ? "Rebuild route updates this route with the ratings below."
+    : "Build route saves your starting point. You can begin with no rated skills.";
   renderMobilePractice();
 }
 
@@ -884,6 +887,20 @@ function renderSelections() {
       list.append(row);
     }
     selected.append(el("h3", { class: "field-label" }, title), list);
+    if (field === "skills") {
+      selected.append(el("p", { class: "field-hint" }, "Your route skips skills whose ratings meet its requirements."));
+      if (hosted && !snapshot) {
+        selected.append(action("Start with no rated skills", () => {
+          draft.skills = [];
+          const pending = readPendingOnboardingGoal();
+          if (pending) savePendingOnboardingGoal(pending.goalId);
+          renderSelections();
+          renderSearch();
+          ui["skill-search"].focus();
+          announce("Starting skill ratings cleared.");
+        }, "quiet"));
+      }
+    }
   }
 }
 
@@ -909,7 +926,7 @@ function renderSearch() {
   const query = ui["skill-search"].value.trim().toLowerCase();
   container.replaceChildren();
   if (!query) {
-    container.append(el("p", { class: "field-hint" }, "Record a skill you know, add it to the route, or exclude it."));
+    container.append(el("p", { class: "field-hint" }, "Search to rate a skill or change which skills you’ll practice."));
     return;
   }
   const matches = catalog.skills.filter((skill) => skill.name.toLowerCase().includes(query));
@@ -960,7 +977,7 @@ function renderRoute() {
     ui["route-content"].append(el("div", { class: "empty route-empty" },
       diagram,
       el("h3", {}, "No route yet"),
-      el("p", {}, "Choose a destination in Starting point, or try an example to see a route."),
+      el("p", {}, hosted ? "Review your starting point, then choose Build route." : "Choose a destination and build your route, or try the example."),
     ));
     return;
   }
@@ -1049,7 +1066,7 @@ function renderRoute() {
       el("ul", {}, ...skills)));
   }
   ui["route-content"].append(frame,
-    el("p", { class: "map-help" }, "Select a station or move with the arrow keys. Completed quests earn 1 route XP per estimated minute."),
+    el("p", { class: "map-help" }, "Choose a station to see its exercise. Use the arrow keys to move between stations."),
   );
   renderRouteCharacter();
   renderQuest();
@@ -1127,7 +1144,7 @@ function renderQuest(animate = false) {
   const known = snapshot.profile.skills.find(({ id }) => id === parent);
   const excluded = snapshot.profile.excluded.includes(parent);
   const content = el("div", { class: animate ? "quest-reveal" : undefined },
-    el("div", { class: "quest-meta" }, el("span", {}, status), el("span", {}, step.minutes + " min / " + step.minutes + " XP")),
+    el("div", { class: "quest-meta" }, el("span", {}, status), el("span", {}, step.minutes + " min")),
     el("h2", { id: "quest-title", tabindex: "-1" }, step.name),
     el("p", { class: "quest-reason" }, step.reason),
   );
@@ -1138,12 +1155,15 @@ function renderQuest(animate = false) {
     } else if (excluded) {
       content.append(el("p", { class: "quest-prerequisite" }, name + " is excluded from this route."));
     } else if (known) {
-      content.append(el("p", { class: "quest-prerequisite" }, name + " stays off this route because your " + levels[known.level - 1].toLowerCase() + " level meets the prerequisite."));
+      content.append(el("p", { class: "quest-prerequisite" }, "Your " + levels[known.level - 1].toLowerCase() + " rating in " + name + " meets this prerequisite."));
     }
   }
   content.append(
     el("h3", { id: "quest-practice-title", tabindex: "-1" }, "Practice"),
     el("p", { class: "quest-exercise" }, step.exercise),
+    el("p", { class: "quest-reason" }, step.done
+      ? "You earned " + step.minutes + " route XP for this practice."
+      : "Finish the exercise, then mark it done to earn " + step.minutes + " route XP."),
     el("div", { class: "quest-actions" },
       action(step.done ? "Undo completion" : "Mark " + step.name + " done", () => updateProgress(step), step.done ? "quiet" : "main", {
         "data-request": "",
