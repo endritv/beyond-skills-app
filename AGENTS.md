@@ -19,8 +19,8 @@ Use the starter graph and synthetic examples. Review public session excerpts and
 | Skill or reference | How we use it on Switchyard |
 | --- | --- |
 | [Product Engineering](.agents/skills/product-engineering/SKILL.md) | We maintain this skill in the repo. Use it to trace a learner's journey and turn a confusing moment into an acceptance test. See the [route progress review](docs/product-review.md). |
-| CTO Advisor | We consulted its decision framework when choosing how to build account and map screens. [Decision D8](.worklog/README.md#d8-put-saved-maps-behind-accounts) records the trade-off and links to the source. |
-| Humanizer (external skill) | Write for the person running the service. Apply Humanizer to the README, decision notes, interface copy and demo instructions. |
-| frontend-design (external skill) | Use it when reviewing interface design and accessibility. |
+| [CTO Advisor](.agents/skills/cto-advisor/SKILL.md) | Its framework informed the choice to keep the existing map controls when we added accounts. [Decision D8](.worklog/README.md#d8-put-saved-maps-behind-accounts) · [Upstream snapshot](https://github.com/alirezarezvani/claude-skills/tree/40b19f35dbeb989f87fae219f700cbc7af635a61/c-level-advisor/skills/cto-advisor) |
+| [Humanizer](.agents/skills/humanizer/SKILL.md) | Use it to edit the README, decision notes, interface copy and demo instructions. [blader/humanizer](https://github.com/blader/humanizer), version 4.0.0. |
+| [Frontend Design](.agents/skills/frontend-design/SKILL.md) | Use it when reviewing interface design and accessibility. Included from Anthropic’s frontend-design plugin, version 1.1.1. |
 
 The app runs without these skills. The [public session excerpts](.worklog/sessions/README.md) show how the manager and workers approached the build.
