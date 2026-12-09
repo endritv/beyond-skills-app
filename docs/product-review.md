@@ -10,7 +10,6 @@ The brief asks the judge to see a skill profile, missing skills, an ordered path
 | Shipped · Coach the specific mistake | The two wrong API answers used to give different hints followed by the same exercise. | With Ollama offline, choosing the request method now gives the learner two GET requests to compare. Choosing the content type gives them two JSON responses to inspect. Asking for the exercise kept the attempt count and XP unchanged. All 48 seeded wrong choices have their own exercise and success check. |
 | Shipped · Preview a saved route edit | Learners used to have to save an edit to see its effect. | On a 320px phone viewport, a learner who had completed API marked SQL familiar. **Preview changes** showed 275 minutes remaining on the saved route and 245 on the proposed route. Cancelling kept all seven stations. Saving and reopening kept PostgreSQL, the API completion and 25 XP across six stations. |
 
-For the submission recording, show API leaving and returning to the route, including the journal and XP. The existing video predates the new feedback. Keep the model success and failure cases on screen. Extensions are a tiebreaker, so a new badge would add less evidence than this sequence.
 
 The review used the project’s product-engineering skill. The browser observation shows a missing explanation. Whether the change helps learners understand XP still needs a learner check: ask someone where their completed API practice went before they open the journal. [Review skill](../.agents/skills/product-engineering/SKILL.md) · [Nielsen Norman Group on feedback after a user action](https://www.nngroup.com/articles/visibility-system-status/)
 
@@ -27,7 +26,7 @@ On 7 December, four workers reviewed the interface, progress calculations, coach
 | 3 | The directory found four maps for “React” but none for “React developer,” even though Frontend Developer includes React. Opening its preview left the URL unchanged. | Match words across the map title and skills. Give previews a public URL that can be shared. Browser Back should restore the previous search and keyboard focus. |
 | 4 | The same-map comparison includes recorded skill levels and retained completions from a qualifying route's earlier destinations. | Explain which progress carries over, who opted in and how ties count beside the score. A learner who changes maps should be able to anticipate the result. |
 
-All five core capabilities appear in the 62-second demo. The map comparison and personal credential editor have automated coverage and could use a short appearance in the video if those extensions are submitted for the tiebreaker. [Requirements and evidence](proxify-checklist.md)
+The map comparison and personal credential editor also have automated coverage. [Requirements and evidence](proxify-checklist.md)
 
 On 8 December the fixes above reached the learner walkthrough. Searching for “React developer” under Roles returned Frontend Developer and Full-Stack Developer. On Inventory API, two misses produced different hints. Passing on attempt three kept XP at zero until the learner recorded practice. That earned 25 XP and unlocked REST API. After excluding API and reloading, the journal still showed the pass and all three attempts. [Acceptance cases](spec.md#from-the-first-search-to-a-completed-exercise)
 

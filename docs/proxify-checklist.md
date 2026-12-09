@@ -1,6 +1,6 @@
 # Proxify requirements and evidence
 
-The five core rows each count once. A completed row has working behavior, a repeatable test and an on-screen demonstration. The submission table counts the seven items in the starter checklist separately. Percentages describe our evidence on 8 December 2026. The judge assigns the score. [Original requirements](challenge.md)
+The five core rows each count once. A completed row has working behavior and a repeatable test. The submission table tracks the evidence available in this repository for the seven items in the starter checklist. The judge assigns the score. [Original requirements](challenge.md)
 
 ## Core capabilities
 
@@ -12,7 +12,7 @@ The five core rows each count once. A completed row has working behavior, a repe
 | Progress check | Mark a station done, see what comes next and preview a route edit. Compare the remaining minutes and completed stations before saving or cancelling. | [Router tests](../tests/router.rs), [mobile journeys](../tests/hosted-browser.test.mjs) | 100% |
 | Agent feature | Request a tailored exercise from Ollama. After a missed quiz question, the coach uses the latest wrong choice. With Ollama offline, the learner gets a written exercise for that choice and an observable result to check. | [Coach tests](../src/coach.rs), [PostgreSQL tests](../tests/hosted.rs) | 100% |
 
-**Core coverage: 5 of 5 (100%).** The recording demonstrates the five capabilities. Automated coverage here means the named acceptance cases passed. It is separate from line coverage.
+**Core coverage: 5 of 5 (100%).** The named acceptance cases passed for all five capabilities.
 
 ## Submission checklist
 
@@ -21,12 +21,12 @@ The five core rows each count once. A completed row has working behavior, a repe
 | Public repository | The entry and commit history are available in the [public repository](https://github.com/endritv/beyond-skills-app). | 100% |
 | README | Rust stack, Compose startup, offline mode, coach setup and verification commands. [README](../README.md) | 100% |
 | Stack entered in the submission form | Rust was selected by the developer and used for the service. The private form entry and tier assignment have not been independently verified. | 0% for the form action |
-| Demo video | Screen recording under three minutes. [Watch or download](https://raw.githubusercontent.com/endritv/beyond-skills-app/main/docs/demo.mp4) | 100% for the artifact |
+| Demo video | The entrant provides the recording link in the submission form. | Unverified |
 | Decision log | Decisions and reasons in the supplied work-log format, under 200 lines. [Decision log](../.worklog/README.md) | 100% |
 | Agent configuration and logs | Repository instructions and reviewed extracts with tool names and timestamps. [Configuration](../AGENTS.md) · [Session extracts](../.worklog/sessions/) | 100% |
 | Original Git history | First commit `355db98` landed 7 December after kick-off on 4 December. Subsequent changes are individual commits. [History](https://github.com/endritv/beyond-skills-app/commits/main) | 100% |
 
-**Checklist readiness: 6 of 7 (86%, rounded).** Final submission on the Proxify dashboard is still pending. The deadline is 9 December at 09:00 CET.
+**Repository evidence covers 5 of 7 checklist items (71%, rounded).** The stack entry and video link are verified through the private submission form.
 
 ## Eligibility and materials
 
@@ -36,7 +36,7 @@ The five core rows each count once. A completed row has working behavior, a repe
 | First commit after kick-off, history preserved | Kick-off was 4 December at 09:00 CET. The first project commit was 7 December at 16:02 CET. |
 | Assigned stack | The developer identified Rust as the selected stack. The private dashboard is the authority for eligibility. |
 | No client materials or secrets | The demo uses a synthetic account and original exercises. The Compose secret lives outside the checkout. A redacted Git-history scan runs in security CI. |
-| Screen recording only, maximum three minutes | The hosted recording runs 62 seconds. It shows character selection, a promotion to Epic, a real model response and the built-in fallback. |
+| Screen recording only, maximum three minutes | Applies to the video linked in the submission form. |
 
 ## Extensions and judging evidence
 

@@ -6,7 +6,7 @@ Switchyard is built in **Rust** for the Proxify challenge. One executable serves
 
 ![Switchyard’s night train above the learning-map directory](docs/preview.png)
 
-[Watch the 62-second overview](https://raw.githubusercontent.com/endritv/beyond-skills-app/main/docs/demo.mp4) · [Demo walkthrough with live and offline coaching](docs/recording-script.md) · [Proxify requirements and evidence](docs/proxify-checklist.md)
+[Proxify requirements and evidence](docs/proxify-checklist.md)
 
 ## Run the account edition
 
@@ -66,7 +66,7 @@ With the account edition running on port 3108, create a fictional learner and a 
 python3 scripts/seed_demo.py take-1
 ```
 
-The script prints the location of a private login file outside the checkout. Reusing the same take keeps its progress. Use a new take name for a fresh rehearsal. The [recording script](docs/recording-script.md) includes the clicks, narration and two-tab setup for showing Ollama online and offline in under three minutes.
+The script prints the location of a private login file outside the checkout. Reusing the same take keeps its progress. Use a new take name to start fresh.
 
 ## Open a previous offline installation
 
